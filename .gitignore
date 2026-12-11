@@ -1,5 +1,12 @@
-# Raw generated CSV files
-data/raw/*.csv
+# Local and generated datasets
+data/raw/*
+data/processed/*
+raw/*
+*.csv
+
+# Keep sample datasets in Git
+!data/raw/.gitkeep
+!data/processed/.gitkeep
 
 # Python & virtual environments
 __pycache__/
