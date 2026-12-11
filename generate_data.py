@@ -98,11 +98,17 @@ def main() -> None:
                 cpm, ctr, cvr = 25.0, 0.045, 0.075
 
             impressions = int(max(500, (spend / cpm) * 1000 * rng.uniform(0.85, 1.15)))
-            clicks = int(max(10, impressions * ctr * rng.uniform(0.8, 1.2)))
-            conversions = int(max(1, clicks * cvr * rng.uniform(0.75, 1.25)))
+            clicks = min(impressions, int(max(10, impressions * ctr * rng.uniform(0.8, 1.2))))
+            conversions = min(clicks, int(max(1, clicks * cvr * rng.uniform(0.75, 1.25))))
+            new_customers = min(conversions, int(round(conversions * rng.uniform(0.40, 0.85))))
+
             # Keep attributed revenue consistent with daily sales and ad spend
             roas_multiplier = rng.uniform(1.4, 4.2) if ch != "Instagram" else rng.uniform(0.9, 3.0)
             attributed_revenue = round(float(min(spend * roas_multiplier, max(spend * 0.8, day_sales * 0.35))), 2)
+
+            # Estimate attributed profit using an approximate gross margin minus ad spend
+            gross_margin = float(rng.uniform(0.32, 0.45))
+            attributed_profit = round(float(attributed_revenue * gross_margin - spend), 2)
 
             marketing_rows.append({
                 "campaign_id": f"CMP_{camp_counter}",
@@ -114,6 +120,9 @@ def main() -> None:
                 "clicks": clicks,
                 "conversions": conversions,
                 "attributed_revenue": attributed_revenue,
+                "new_customers": new_customers,
+                "attributed_profit": attributed_profit,
+                "currency": "EGP",
             })
 
     marketing_df = pd.DataFrame(marketing_rows)
