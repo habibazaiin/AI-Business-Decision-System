@@ -8,13 +8,13 @@ raw/*
 !data/raw/.gitkeep
 !data/processed/.gitkeep
 
-# Python cache & virtual environments
+# Python & virtual environments
 __pycache__/
 *.py[cod]
-*$py.class
+*.egg-info/
 .venv/
 venv/
-*.egg-info/
+env/
 
 # Environment variables
 .env
