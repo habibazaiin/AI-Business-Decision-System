@@ -31,6 +31,8 @@ class AgentOutput(BaseModel):
 
     summary: str
 
+    data: dict[str, Any] = Field(default_factory=dict)
+
     findings: list[Finding] = Field(default_factory=list)
 
     metrics: dict[str, Any] = Field(default_factory=dict)
