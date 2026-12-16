@@ -1,4 +1,5 @@
 from typing import Optional, Any
+
 from app.contracts.agent_input import AgentInput
 from app.contracts.supervisor_schemas import BusinessRequest, Task
 
@@ -10,6 +11,7 @@ def build_agent_input(
     context: Optional[dict[str, Any]] = None,
     data_references: Optional[list[str]] = None,
 ) -> AgentInput:
+
     return AgentInput(
         request_id=request_id,
         task_id=task.task_id,
@@ -20,4 +22,5 @@ def build_agent_input(
         context=context or {},
         data_references=data_references or [],
         constraints=request.constraints,
+        agent_name=task.assigned_agent
     )
