@@ -4,14 +4,12 @@ from typing import Callable
 from app.contracts.workflow_state import BusinessState
 from app.contracts.supervisor_schemas import BusinessRequest
 
-from app.contracts.prediction_contracts import (
-    PredictionInput,
-    PredictionOutput,
-)
+from app.contracts.prediction_contracts import PredictionOutput
+from app.contracts.optimization_contracts import OptimizationOutput
 
-from app.contracts.optimization_contracts import (
-    OptimizationInput,
-    OptimizationOutput,
+from app.orchestration.input_builder import (
+    build_prediction_input,
+    build_optimization_input,
 )
 
 
@@ -50,14 +48,14 @@ def process_post_execution(
     request_id = state["request_id"]
 
     # Convert department results into dictionaries
-    agent_results = {
-        task_id: (
-            result.model_dump()
-            if hasattr(result, "model_dump")
-            else result
-        )
-        for task_id, result in state.get("agent_results", {}).items()
-    }
+    # agent_results = {
+    #     task_id: (
+    #         result.model_dump()
+    #         if hasattr(result, "model_dump")
+    #         else result
+    #     )
+    #     for task_id, result in state.get("agent_results", {}).items()
+    # }
 
     # ----------------------------------
     # 1. Prediction Component
@@ -72,12 +70,10 @@ def process_post_execution(
 
         else:
             try:
-                prediction_input = PredictionInput(
+                prediction_input = build_prediction_input(
+                    request=request,
                     request_id=request_id,
-                    user_query=request.user_query,
-                    objective=request.objective,
-                    time_period=request.time_period,
-                    agent_results=agent_results,
+                    agent_results=state.get("agent_results", {})
                 )
 
                 raw_prediction = prediction_component(
@@ -137,14 +133,11 @@ def process_post_execution(
 
         else:
             try:
-                optimization_input = OptimizationInput(
+                optimization_input = build_optimization_input(
+                    request=request,
                     request_id=request_id,
-                    objective=request.objective,
-                    constraints=request.constraints,
-                    agent_results=agent_results,
-                    prediction_results=state.get(
-                        "prediction_results", {}
-                    ),
+                    agent_results=state.get("agent_results", {}),
+                    prediction_results=state.get("prediction_results", {})
                 )
 
                 raw_optimization = optimization_engine(

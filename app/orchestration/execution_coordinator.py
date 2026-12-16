@@ -4,6 +4,7 @@ from typing import Optional, Any
 
 from app.contracts.supervisor_schemas import BusinessRequest, Task
 from app.contracts.workflow_state import BusinessState
+from app.contracts.agent_output import AgentOutput
 
 from app.orchestration.input_builder import build_agent_input
 from app.orchestration.agent_executor_registry import get_agent_executor
@@ -13,10 +14,7 @@ def _update_task_state(
     task: Task,
     state: Optional[BusinessState]
 ):
-    """
-    Update the task status and assigned agent
-    inside the shared BusinessState.
-    """
+    """Update task status inside the shared BusinessState."""
 
     if state is None:
         return
@@ -28,13 +26,72 @@ def _update_task_state(
             break
 
 
+def _add_error(
+    state: Optional[BusinessState],
+    message: str
+):
+    """Add an error message to the workflow state."""
+
+    if state is not None:
+        state.setdefault("errors", []).append(message)
+
+
+def _mark_blocked_tasks(
+    pending: dict[str, Task],
+    failed: set[str],
+    blocked: set[str],
+    state: Optional[BusinessState],
+):
+    """
+    Mark tasks as blocked when one or more dependencies
+    have failed or are already blocked.
+
+    Returns True if at least one task was marked as blocked.
+    """
+
+    newly_blocked = []
+
+    for task_id, task in pending.items():
+
+        unavailable_dependencies = [
+            dependency
+            for dependency in task.dependencies
+            if dependency in failed or dependency in blocked
+        ]
+
+        if unavailable_dependencies:
+            newly_blocked.append(
+                (task_id, task, unavailable_dependencies)
+            )
+
+    for task_id, task, dependencies in newly_blocked:
+
+        task.status = "blocked"
+        blocked.add(task_id)
+
+        _update_task_state(task, state)
+
+        _add_error(
+            state,
+            (
+                f"Task {task_id} was blocked because "
+                f"dependencies were unavailable: {dependencies}"
+            )
+        )
+
+        del pending[task_id]
+
+    return bool(newly_blocked)
+
+
 def execute_task(
     task: Task,
     request: BusinessRequest,
     request_id: str,
     context: Optional[dict[str, Any]] = None,
     data_references: Optional[list[str]] = None
-):
+) -> AgentOutput:
+
     # 1. Get the assigned agent executor
     agent_executor = get_agent_executor(task.assigned_agent)
 
@@ -48,7 +105,30 @@ def execute_task(
     )
 
     # 3. Execute the agent
-    result = agent_executor(agent_input)
+    raw_result = agent_executor(agent_input)
+
+    # 4. Validate AgentOutput schema
+    result = (
+        raw_result
+        if isinstance(raw_result, AgentOutput)
+        else AgentOutput.model_validate(raw_result)
+    )
+
+    # 5. Validate output identity
+    if result.request_id != request_id:
+        raise ValueError("Agent request_id mismatch.")
+
+    if result.task_id != task.task_id:
+        raise ValueError("Agent task_id mismatch.")
+
+    if result.agent_name != task.assigned_agent:
+        raise ValueError("Agent name mismatch.")
+
+    # 6. Reject failed Agent outputs
+    if result.status == "failed":
+        raise RuntimeError(
+            f"Agent returned failed status: {result.errors}"
+        )
 
     return result
 
@@ -61,14 +141,21 @@ def execute_tasks(
     state: Optional[BusinessState] = None
 ):
 
+    if max_workers < 1:
+        raise ValueError("max_workers must be at least 1.")
+
     # Tasks waiting for execution
     pending = {
         task.task_id: task
         for task in tasks
     }
 
-    # Successfully completed task results
-    completed = {}
+    # Successfully completed or partially completed results
+    available_results = {}
+
+    # Failed and blocked task IDs
+    failed = set()
+    blocked = set()
 
     # Validate duplicate task IDs
     if len(pending) != len(tasks):
@@ -79,10 +166,16 @@ def execute_tasks(
 
     for task in tasks:
         for dependency in task.dependencies:
+
             if dependency not in task_ids:
                 raise ValueError(
                     f"Task {task.task_id} depends on "
                     f"unknown task {dependency}"
+                )
+
+            if dependency == task.task_id:
+                raise ValueError(
+                    f"Task {task.task_id} cannot depend on itself."
                 )
 
     # Execute tasks
@@ -90,36 +183,46 @@ def execute_tasks(
 
         while pending:
 
-            # Find tasks whose dependencies are completed
+            # 1. Block tasks whose dependencies failed or were blocked
+            _mark_blocked_tasks(
+                pending=pending,
+                failed=failed,
+                blocked=blocked,
+                state=state,
+            )
+
+            if not pending:
+                break
+
+            # 2. Find tasks whose dependencies are available
             ready_tasks = [
                 task
                 for task in pending.values()
                 if all(
-                    dependency in completed
+                    dependency in available_results
                     for dependency in task.dependencies
                 )
             ]
 
-            # Detect dependency cycles or blocked tasks
+            # 3. Detect dependency cycles or unresolved tasks
             if not ready_tasks:
+
                 error_message = (
                     "No tasks are ready. "
                     "Check task dependencies for cycles."
                 )
 
-                if state is not None:
-                    state.setdefault("errors", []).append(error_message)
+                _add_error(state, error_message)
 
                 raise ValueError(error_message)
 
-            # Prepare and submit ready tasks
+            # 4. Submit ready tasks in parallel
             futures = {}
 
             for task in ready_tasks:
 
-                # Pass the actual results of this task's dependencies
                 dependency_results = {
-                    dependency: completed[dependency]
+                    dependency: available_results[dependency]
                     for dependency in task.dependencies
                 }
 
@@ -133,9 +236,7 @@ def execute_tasks(
 
                 futures[future] = task
 
-            # Collect results from the current execution batch
-            batch_errors = []
-
+            # 5. Collect results
             for future in as_completed(futures):
 
                 task = futures[future]
@@ -143,31 +244,28 @@ def execute_tasks(
                 try:
                     result = future.result()
 
-                    if result.status != "completed":
-                        raise RuntimeError(
-                            f"Task {task.task_id} returned "
-                            f"status: {result.status}"
-                        )
+                    # Preserve completed and partial results
+                    task.status = result.status
 
-                    # Update task status
-                    task.status = "completed"
+                    available_results[task.task_id] = result
 
-                    # Save the result
-                    completed[task.task_id] = result
                     del pending[task.task_id]
 
-                    # Save result immediately in shared state
+                    # Save result in shared workflow state
                     if state is not None:
                         state.setdefault(
                             "agent_results", {}
                         )[task.task_id] = result
 
-                    # Update execution plan status
                     _update_task_state(task, state)
 
                 except Exception as error:
 
                     task.status = "failed"
+                    failed.add(task.task_id)
+
+                    del pending[task.task_id]
+
                     _update_task_state(task, state)
 
                     error_message = (
@@ -175,17 +273,10 @@ def execute_tasks(
                         f"{task.task_id}: {error}"
                     )
 
-                    batch_errors.append(error_message)
+                    _add_error(state, error_message)
 
-                    if state is not None:
-                        state.setdefault(
-                            "errors", []
-                        ).append(error_message)
+            # The loop continues:
+            # independent tasks can still run,
+            # while dependent tasks will be marked blocked.
 
-            # Stop execution if any task in this batch failed
-            if batch_errors:
-                raise RuntimeError(
-                    "\n".join(batch_errors)
-                )
-
-    return completed
+    return available_results
