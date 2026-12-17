@@ -11,6 +11,21 @@ from app.orchestration.execution_coordinator import execute_tasks
 from app.orchestration.post_execution_processor import (
     process_post_execution,
 )
+from app.orchestration.response_aggregator import (
+    aggregate_final_response,
+)
+
+
+def _add_error(state: BusinessState, stage: str, error: Exception):
+    """
+    Safely record an unexpected workflow-level error.
+    """
+
+    state.setdefault("errors", [])
+
+    state["errors"].append(
+        f"{stage} error: {str(error)}"
+    )
 
 
 def run_supervisor(
@@ -43,63 +58,130 @@ def run_supervisor(
     # 2. Understand user request
     # ----------------------------------
 
-    request = understand_request(
-        llm=llm,
-        user_query=user_query
-    )
+    try:
+        request = understand_request(
+            llm=llm,
+            user_query=user_query
+        )
 
-    state["request"] = request.model_dump()
+        state["request"] = request.model_dump()
+
+    except Exception as error:
+        _add_error(
+            state,
+            "Request understanding",
+            error
+        )
+        return state
 
     # ----------------------------------
     # 3. Create execution plan
     # ----------------------------------
 
-    tasks = create_execution_plan(
-        llm=llm,
-        request=request
-    )
+    try:
+        tasks = create_execution_plan(
+            llm=llm,
+            request=request
+        )
 
-    state["execution_plan"] = [
-        task.model_dump()
-        for task in tasks
-    ]
+        state["execution_plan"] = [
+            task.model_dump()
+            for task in tasks
+        ]
+
+    except Exception as error:
+        _add_error(
+            state,
+            "Task planning",
+            error
+        )
+        return state
 
     # ----------------------------------
     # 4. Route tasks to agents
     # ----------------------------------
 
-    routed_tasks = route_tasks(tasks)
+    try:
+        routed_tasks = route_tasks(tasks)
 
-    state["selected_agents"] = list(dict.fromkeys(
-        task.assigned_agent
-        for task in routed_tasks
-    ))
+        state["selected_agents"] = list(dict.fromkeys(
+            task.assigned_agent
+            for task in routed_tasks
+            if task.assigned_agent is not None
+        ))
+
+    except Exception as error:
+        _add_error(
+            state,
+            "Task routing",
+            error
+        )
+        return state
 
     # ----------------------------------
     # 5. Execute department agents
     # ----------------------------------
 
-    execute_tasks(
-        tasks=routed_tasks,
-        request=request,
-        request_id=request_id,
-        max_workers=max_workers,
-        state=state
-    )
+    try:
+        execute_tasks(
+            tasks=routed_tasks,
+            request=request,
+            request_id=request_id,
+            max_workers=max_workers,
+            state=state
+        )
+
+    except Exception as error:
+        _add_error(
+            state,
+            "Agent execution",
+            error
+        )
+
+        # Continue to post-execution processing.
+        # Any results already stored in state are preserved.
 
     # ----------------------------------
     # 6. Process Prediction and Optimization
     # ----------------------------------
 
-    process_post_execution(
-        state=state,
-        request=request,
-        prediction_component=prediction_component,
-        optimization_engine=optimization_engine,
-    )
+    try:
+        process_post_execution(
+            state=state,
+            request=request,
+            prediction_component=prediction_component,
+            optimization_engine=optimization_engine,
+        )
+
+    except Exception as error:
+        _add_error(
+            state,
+            "Post-execution processing",
+            error
+        )
 
     # ----------------------------------
-    # 7. Return final workflow state
+    # 7. Aggregate final response
+    # ----------------------------------
+
+    try:
+        final_response = aggregate_final_response(state)
+
+        state["final_response_data"] = (
+            final_response.model_dump(mode="json")
+        )
+
+        state["final_response"] = final_response.overview
+
+    except Exception as error:
+        _add_error(
+            state,
+            "Final response aggregation",
+            error
+        )
+
+    # ----------------------------------
+    # 8. Return final workflow state
     # ----------------------------------
 
     return state

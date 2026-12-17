@@ -1,5 +1,6 @@
-from typing import Optional, Any
+from typing import Optional, Any,Literal
 from pydantic import BaseModel, Field
+ 
 
 
 class BusinessRequest(BaseModel):
@@ -37,6 +38,22 @@ class BusinessRequest(BaseModel):
         description="Whether optimization is required"
     )
 
+    forecast_targets: list[str] = Field(
+        default_factory=list,
+        description="Business metrics or targets that need to be forecasted"
+    )
+
+    forecast_frequency: Optional[str] = Field(
+        default=None,
+        description="Forecast frequency such as daily, weekly, or monthly"
+    )
+
+    decision_variables: list[str] = Field(
+        default_factory=list,
+        description="Decision variables that the optimizer can control"
+    )
+
+
 
 ###############################task schema########################
 class Task(BaseModel):
@@ -53,7 +70,17 @@ class Task(BaseModel):
         default_factory=list
     )
 
-    status: str = "pending"
+    # status: str = "pending"
+   
+
+    status: Literal[
+        "pending",
+        "running",
+        "completed",
+        "partial",
+        "failed",
+        "blocked"
+    ] = "pending"
 
 
 ##############tasks ely el llm hytl3ha mn fehmo ll user query##############

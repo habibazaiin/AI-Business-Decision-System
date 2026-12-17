@@ -38,6 +38,33 @@ def _add_pending_component(
         pending.append(component_name)
 
 
+def _add_error(
+    state: BusinessState,
+    message: str
+):
+    errors = state.setdefault("errors", [])
+    errors.append(message)
+
+
+def _store_optimization_results(
+    state: BusinessState,
+    optimization_output: OptimizationOutput
+):
+    """
+    Preserve optimization output and any generated scenarios,
+    including partial or failed outputs.
+    """
+
+    state["optimization_results"] = (
+        optimization_output.model_dump()
+    )
+
+    state["scenarios"] = [
+        scenario.model_dump()
+        for scenario in optimization_output.scenarios
+    ]
+
+
 def process_post_execution(
     state: BusinessState,
     request: BusinessRequest,
@@ -47,26 +74,20 @@ def process_post_execution(
 
     request_id = state["request_id"]
 
-    # Convert department results into dictionaries
-    # agent_results = {
-    #     task_id: (
-    #         result.model_dump()
-    #         if hasattr(result, "model_dump")
-    #         else result
-    #     )
-    #     for task_id, result in state.get("agent_results", {}).items()
-    # }
+    prediction_available = not request.requires_prediction
 
     # ----------------------------------
     # 1. Prediction Component
     # ----------------------------------
 
-    prediction_available = not request.requires_prediction
-
     if request.requires_prediction:
 
         if prediction_component is None:
-            _add_pending_component(state, "Prediction")
+
+            _add_pending_component(
+                state,
+                "Prediction"
+            )
 
         else:
             try:
@@ -90,28 +111,41 @@ def process_post_execution(
                         "Prediction request_id mismatch."
                     )
 
+                # Preserve valid output regardless of status.
                 state["prediction_results"] = (
                     prediction_output.model_dump()
                 )
 
-                prediction_status = prediction_output.status.lower()
-
                 prediction_available = (
-                    prediction_status == "completed"
+                    prediction_output.status == "completed"
                 )
 
                 if not prediction_available:
-                    state["errors"].append(
-                        "Prediction component did not complete successfully."
+
+                    _add_pending_component(
+                        state,
+                        "Prediction"
                     )
 
-       
+                    _add_error(
+                        state,
+                        (
+                            "Prediction component returned "
+                            f"status: {prediction_output.status}."
+                        )
+                    )
+
             except Exception as exc:
+
                 prediction_available = False
 
-                _add_pending_component(state, "Prediction")
+                _add_pending_component(
+                    state,
+                    "Prediction"
+                )
 
-                state["errors"].append(
+                _add_error(
+                    state,
                     f"Prediction component error: {str(exc)}"
                 )
 
@@ -121,15 +155,24 @@ def process_post_execution(
 
     if request.requires_optimization:
 
-        # Wait if required prediction is unavailable
+        # Optimization must wait until required prediction
+        # has completed successfully.
         if (
             request.requires_prediction
             and not prediction_available
         ):
-            _add_pending_component(state, "Optimization")
+
+            _add_pending_component(
+                state,
+                "Optimization"
+            )
 
         elif optimization_engine is None:
-            _add_pending_component(state, "Optimization")
+
+            _add_pending_component(
+                state,
+                "Optimization"
+            )
 
         else:
             try:
@@ -137,7 +180,9 @@ def process_post_execution(
                     request=request,
                     request_id=request_id,
                     agent_results=state.get("agent_results", {}),
-                    prediction_results=state.get("prediction_results", {})
+                    prediction_results=state.get(
+                        "prediction_results", {}
+                    )
                 )
 
                 raw_optimization = optimization_engine(
@@ -154,17 +199,36 @@ def process_post_execution(
                         "Optimization request_id mismatch."
                     )
 
-                state["optimization_results"] = (
-                    optimization_output.model_dump()
+                # Preserve output and generated scenarios.
+                _store_optimization_results(
+                    state,
+                    optimization_output
                 )
 
-                state["scenarios"] = [
-                    scenario.model_dump()
-                    for scenario in optimization_output.scenarios
-                ]
+                if optimization_output.status != "completed":
+
+                    _add_pending_component(
+                        state,
+                        "Optimization"
+                    )
+
+                    _add_error(
+                        state,
+                        (
+                            "Optimization component returned "
+                            f"status: {optimization_output.status}."
+                        )
+                    )
 
             except Exception as exc:
-                state["errors"].append(
+
+                _add_pending_component(
+                    state,
+                    "Optimization"
+                )
+
+                _add_error(
+                    state,
                     f"Optimization component error: {str(exc)}"
                 )
 

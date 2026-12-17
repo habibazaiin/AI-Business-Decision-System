@@ -1,0 +1,138 @@
+
+import pytest
+from unittest.mock import MagicMock
+
+from app.contracts.supervisor_schemas import (
+    BusinessRequest,
+    Task,
+    TaskPlan,
+)
+
+from app.orchestration.task_planner import create_execution_plan
+from app.orchestration.agent_capability_registry import AGENT_REGISTRY
+
+
+@pytest.fixture
+def business_request():
+    return BusinessRequest(
+        user_query="Analyze sales and inventory performance",
+        objective="Improve business performance",
+    )
+
+
+def create_task(
+    task_id,
+    capability,
+    dependencies=None,
+):
+    return Task(
+        task_id=task_id,
+        description=f"Test task {task_id}",
+        required_capability=capability,
+        assigned_agent=None,
+        dependencies=dependencies or [],
+        status="pending",
+    )
+
+
+def create_mock_llm(tasks):
+    llm = MagicMock()
+    structured_llm = MagicMock()
+
+    structured_llm.invoke.return_value = TaskPlan(tasks=tasks)
+    llm.with_structured_output.return_value = structured_llm
+
+    return llm
+
+
+def test_independent_tasks_have_no_dependencies(business_request):
+    tasks = [
+        create_task(
+            "task_1",
+            "sales_performance_analysis",
+        ),
+        create_task(
+            "task_2",
+            "stock_level_monitoring",
+        ),
+    ]
+
+    llm = create_mock_llm(tasks)
+
+    result = create_execution_plan(llm, business_request)
+
+    assert len(result) == 2
+    assert all(task.dependencies == [] for task in result)
+
+
+def test_valid_task_dependencies_are_accepted(business_request):
+    tasks = [
+        create_task(
+            "task_1",
+            "sales_performance_analysis",
+        ),
+        create_task(
+            "task_2",
+            "stock_level_monitoring",
+        ),
+        create_task(
+            "task_3",
+            "replenishment_requirement_analysis",
+            dependencies=["task_1", "task_2"],
+        ),
+    ]
+
+    llm = create_mock_llm(tasks)
+
+    result = create_execution_plan(llm, business_request)
+
+    assert len(result) == 3
+    assert result[2].dependencies == ["task_1", "task_2"]
+
+
+def test_unknown_capability_is_rejected(business_request):
+    tasks = [
+        create_task(
+            "task_1",
+            "unknown_business_capability",
+        ),
+    ]
+
+    llm = create_mock_llm(tasks)
+
+    with pytest.raises(ValueError, match="Unknown capability"):
+        create_execution_plan(llm, business_request)
+
+
+def test_prediction_and_optimization_are_not_department_tasks(
+    business_request,
+):
+    tasks = [
+        create_task(
+            "task_1",
+            "sales_performance_analysis",
+        ),
+        create_task(
+            "task_2",
+            "stock_level_monitoring",
+        ),
+    ]
+
+    llm = create_mock_llm(tasks)
+
+    result = create_execution_plan(llm, business_request)
+
+    allowed_capabilities = {
+        capability
+        for agent_info in AGENT_REGISTRY.values()
+        for capability in agent_info["capabilities"]
+    }
+
+    for task in result:
+        assert task.required_capability in allowed_capabilities
+
+    assert all(
+        "prediction" not in task.required_capability.lower()
+        and "optimization" not in task.required_capability.lower()
+        for task in result
+    )

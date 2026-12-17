@@ -25,6 +25,7 @@ class BusinessState(TypedDict, total=False):
 
     # Final decision
     validation_results: dict[str, Any]
+    final_response_data: dict[str, Any]
     final_response: str
 
     # Execution tracking
