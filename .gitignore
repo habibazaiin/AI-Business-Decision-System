@@ -1,3 +1,4 @@
+
 # Local and generated datasets
 data/raw/*
 data/processed/*
@@ -18,3 +19,12 @@ env/
 
 # Environment variables
 .env
+.env.*
+!.env.example
+
+# IDE settings
+.vscode/
+.idea/
+
+# Jupyter checkpoints
+.ipynb_checkpoints/
