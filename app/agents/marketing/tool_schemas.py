@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 class DateRangeSchema(BaseModel):
     """Shared date filters used by marketing tools."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid",str_strip_whitespace=True,)
 
     start_date: Optional[date] = Field(
         default=None,

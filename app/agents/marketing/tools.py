@@ -14,6 +14,35 @@ from app.agents.marketing.analytics import (
 )
 
 
+
+def _build_tool_response(
+    *,
+    status: str,
+    data: dict[str, Any] | list[Any] | None = None,
+    message: str | None = None,
+    filters: dict[str, Any] | None = None,
+    period: dict[str, str] | None = None,
+    record_count: int | None = None,
+    assumptions: list[str] | None = None,
+) -> dict[str, Any]:
+    """
+    Build a consistent response structure for all marketing tools.
+    """
+
+    return {
+        "status": status,
+        "data": data if data is not None else {},
+        "metadata": {
+            "filters": filters or {},
+            "period": period,
+            "record_count": record_count,
+        },
+        "message": message,
+        "assumptions": assumptions or [],
+    }
+
+
+
 def _normalize_date(value: date | str | None) -> date | None:
     """Convert supported date inputs into Python date objects."""
 
@@ -119,34 +148,49 @@ def get_campaign_performance(
     )
 
     if df.empty:
-        return {
-            "status": "no_data",
-            "filters": filters,
-            "record_count": 0,
-            "metrics": {},
-            "totals": {},
-            "message": "No marketing records matched the supplied filters.",
-        }
+        return _build_tool_response(
+            status="no_data",
+            data={},
+            message="No marketing records matched the supplied filters.",
+            filters={
+                "start_date": str(start_date) if start_date else None,
+                "end_date": str(end_date) if end_date else None,
+                "campaign_id": campaign_id,
+                "channel": channel,
+            },
+            record_count=0,
+        )
 
     metrics = calculate_marketing_metrics(df)
 
-    return {
-        "status": "success",
-        "filters": filters,
-        "period": _get_period(df),
-        "record_count": len(df),
-        "metrics": metrics,
-        "totals": {
-            "ad_spend": round(float(df["ad_spend"].sum()), 2),
-            "attributed_revenue": round(
-                float(df["attributed_revenue"].sum()), 2
-            ),
-            "impressions": int(df["impressions"].sum()),
-            "clicks": int(df["clicks"].sum()),
-            "conversions": int(df["conversions"].sum()),
-            "new_customers": int(df["new_customers"].sum()),
+    
+    return _build_tool_response(
+        status="success",
+        data={
+            "metrics": metrics,
+            "totals": {
+                "ad_spend": round(float(df["ad_spend"].sum()), 2),
+                "attributed_revenue": round(
+                    float(df["attributed_revenue"].sum()), 2
+                ),
+                "impressions": int(df["impressions"].sum()),
+                "clicks": int(df["clicks"].sum()),
+                "conversions": int(df["conversions"].sum()),
+                "new_customers": int(df["new_customers"].sum()),
+            },
         },
-    }
+        filters={
+            "start_date": str(start_date) if start_date else None,
+            "end_date": str(end_date) if end_date else None,
+            "campaign_id": campaign_id,
+            "channel": channel,
+        },
+        period={
+            "start_date": str(df["campaign_date"].min().date()),
+            "end_date": str(df["campaign_date"].max().date()),
+        },
+        record_count=len(df),
+    )
 
 
 def compare_marketing_channels(
@@ -166,21 +210,36 @@ def compare_marketing_channels(
     )
 
     if df.empty:
-        return {
-            "status": "no_data",
-            "period": None,
-            "channels": [],
-            "message": "No marketing records found for channel comparison.",
-        }
+        return _build_tool_response(
+            status="no_data",
+            data={
+                "channels": [],
+            },
+            message="No marketing records found for channel comparison.",
+            filters={
+                "start_date": str(start_date) if start_date else None,
+                "end_date": str(end_date) if end_date else None,
+            },
+            record_count=0,
+        )
 
     results = compare_channels(df)
 
-    return {
-        "status": "success",
-        "period": _get_period(df),
-        "channel_count": len(results),
-        "channels": results,
-    }
+    return _build_tool_response(
+        status="success",
+        data={
+            "channels": results,
+        },
+        filters={
+            "start_date": str(start_date) if start_date else None,
+            "end_date": str(end_date) if end_date else None,
+        },
+        period={
+            "start_date": str(df["campaign_date"].min().date()),
+            "end_date": str(df["campaign_date"].max().date()),
+        },
+        record_count=len(df),
+    )
 
 
 def evaluate_marketing_campaigns(
@@ -202,22 +261,39 @@ def evaluate_marketing_campaigns(
     )
 
     if df.empty:
-        return {
-            "status": "no_data",
-            "period": None,
-            "campaign_count": 0,
-            "campaigns": [],
-            "message": "No campaigns found for the supplied filters.",
-        }
+        return _build_tool_response(
+            status="no_data",
+            data={
+                "campaigns": [],
+            },
+            message="No campaigns found for the supplied filters.",
+            filters={
+                "start_date": str(start_date) if start_date else None,
+                "end_date": str(end_date) if end_date else None,
+                "channel": channel,
+            },
+            record_count=0,
+        )
 
     results = evaluate_campaign_effectiveness(df)
 
-    return {
-        "status": "success",
-        "period": _get_period(df),
-        "campaign_count": len(results),
-        "campaigns": results,
-    }
+    return _build_tool_response(
+        status="success",
+        data={
+            "campaign_count": len(results),
+            "campaigns": results,
+        },
+        filters={
+            "start_date": str(start_date) if start_date else None,
+            "end_date": str(end_date) if end_date else None,
+            "channel": channel,
+        },
+        period={
+            "start_date": str(df["campaign_date"].min().date()),
+            "end_date": str(df["campaign_date"].max().date()),
+        },
+        record_count=len(df),
+    )
 
 
 def get_customer_acquisition_insights(
@@ -239,22 +315,38 @@ def get_customer_acquisition_insights(
     )
 
     if df.empty:
-        return {
-            "status": "no_data",
-            "period": None,
-            "acquisition": {},
-            "message": (
-                "No marketing records found for customer acquisition analysis."
-            ),
-        }
+        return _build_tool_response(
+            status="no_data",
+            data={
+                "acquisition": {},
+            },
+            message="No marketing records found for customer acquisition analysis.",
+            filters={
+                "start_date": str(start_date) if start_date else None,
+                "end_date": str(end_date) if end_date else None,
+                "channel": channel,
+            },
+            record_count=0,
+        )
 
     results = analyze_customer_acquisition(df)
 
-    return {
-        "status": "success",
-        "period": _get_period(df),
-        "acquisition": results,
-    }
+    return _build_tool_response(
+        status="success",
+        data={
+            "acquisition": results,
+        },
+        filters={
+            "start_date": str(start_date) if start_date else None,
+            "end_date": str(end_date) if end_date else None,
+            "channel": channel,
+        },
+        period={
+            "start_date": str(df["campaign_date"].min().date()),
+            "end_date": str(df["campaign_date"].max().date()),
+        },
+        record_count=len(df),
+    )
 
 
 def get_marketing_budget_recommendations(
@@ -275,28 +367,43 @@ def get_marketing_budget_recommendations(
     )
 
     if df.empty:
-        return {
-            "status": "no_data",
-            "period": None,
-            "recommendations": {},
-            "message": (
-                "No marketing records available for budget allocation."
-            ),
-        }
+        return _build_tool_response(
+            status="no_data",
+            data={
+                "recommendations": {},
+            },
+            message="No marketing records available for budget allocation.",
+            filters={
+                "start_date": str(start_date) if start_date else None,
+                "end_date": str(end_date) if end_date else None,
+                "total_budget": total_budget,
+            },
+            record_count=0,
+        )
 
     results = recommend_budget_allocation(
         df,
         total_budget=total_budget,
     )
 
-    return {
-        "status": "success",
-        "period": _get_period(df),
-        "recommendations": results,
-        "assumptions": [
-            "Allocation is based on historical channel ROAS.",
+    return _build_tool_response(
+        status="success",
+        data={
+            "recommendations": results,
+        },
+        filters={
+            "start_date": str(start_date) if start_date else None,
+            "end_date": str(end_date) if end_date else None,
+            "total_budget": total_budget,
+        },
+        period={
+            "start_date": str(df["campaign_date"].min().date()),
+            "end_date": str(df["campaign_date"].max().date()),
+        },
+        record_count=len(df),
+        assumptions=[
+            "Budget allocation is based on historical channel ROAS.",
             "The recommendation does not account for channel saturation or diminishing returns.",
-            "Historical ROAS does not guarantee future performance.",
             "Business constraints should be reviewed before applying the allocation.",
         ],
-    }
+    )
