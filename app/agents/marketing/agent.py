@@ -16,6 +16,10 @@ from app.agents.marketing.prompts import MARKETING_SYSTEM_PROMPT
 from app.contracts.agent_input import AgentInput
 from app.contracts.agent_output import AgentOutput, AgentError
 
+import logging
+
+logger = logging.getLogger(__name__)
+
 
 class MarketingAgent(BaseAgent):
     name = "MarketingAgent"
@@ -149,6 +153,7 @@ class MarketingAgent(BaseAgent):
     # Public Execution Method
     # -----------------------------------------------------
 
+    
     def run(
         self,
         agent_input: AgentInput,
@@ -157,6 +162,13 @@ class MarketingAgent(BaseAgent):
         Execute the Marketing Agent task and return AgentOutput.
         """
 
+        logger.info(
+            "Marketing Agent started | request_id=%s | task_id=%s | task_type=%s",
+            agent_input.request_id,
+            agent_input.task_id,
+            agent_input.task_type,
+        )
+
         # 1. Execute the Harness.
         try:
             harness_result = self.harness.run(
@@ -164,22 +176,42 @@ class MarketingAgent(BaseAgent):
                 system_prompt=MARKETING_SYSTEM_PROMPT,
             )
 
-        except Exception as error:
+        except Exception:
+            logger.exception(
+                "Marketing Agent harness execution failed | request_id=%s | task_id=%s",
+                agent_input.request_id,
+                agent_input.task_id,
+            )
+
             return self._build_failure_output(
                 agent_input=agent_input,
                 error_code="HARNESS_EXECUTION_FAILED",
-                error_message=str(error),
+                error_message="Marketing Agent harness execution failed.",
             )
 
         # 2. Convert the result into AgentOutput.
         try:
-            return self._format_agent_output(
+            output = self._format_agent_output(
                 agent_input=agent_input,
                 harness_result=harness_result,
             )
 
-        except Exception as error:
-            # The analysis succeeded, but structured formatting failed.
+            logger.info(
+                "Marketing Agent completed | request_id=%s | task_id=%s | status=%s",
+                agent_input.request_id,
+                agent_input.task_id,
+                output.status,
+            )
+
+            return output
+
+        except Exception:
+            logger.exception(
+                "Marketing Agent output formatting failed | request_id=%s | task_id=%s",
+                agent_input.request_id,
+                agent_input.task_id,
+            )
+
             return AgentOutput(
                 request_id=agent_input.request_id,
                 task_id=agent_input.task_id,
@@ -198,7 +230,7 @@ class MarketingAgent(BaseAgent):
                 errors=[
                     AgentError(
                         code="OUTPUT_FORMATTING_FAILED",
-                        message=str(error),
+                        message="Marketing Agent output formatting failed.",
                     )
                 ],
             )

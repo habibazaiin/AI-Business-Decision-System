@@ -28,3 +28,8 @@ env/
 
 # Jupyter checkpoints
 .ipynb_checkpoints/
+
+
+# Application logs
+logs/
+*.log

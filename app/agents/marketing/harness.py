@@ -13,6 +13,11 @@ from langgraph.prebuilt import ToolNode, tools_condition
 from app.contracts.agent_input import AgentInput
 from app.agents.marketing.tool_registry import get_tool_definition
 
+import logging
+from functools import wraps
+from time import perf_counter
+
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------
 # Capability -> Allowed Tools
@@ -96,6 +101,45 @@ class MarketingAgentHarness:
 
         return allowed_tools
 
+    
+    def _wrap_tool_with_logging(self, definition):
+        """Wrap a marketing tool with execution logs."""
+
+        @wraps(definition.function)
+        def logged_tool(*args, **kwargs):
+            start_time = perf_counter()
+
+            logger.info(
+                "Tool execution started | tool=%s",
+                definition.name,
+            )
+
+            try:
+                result = definition.function(*args, **kwargs)
+
+                duration = perf_counter() - start_time
+
+                logger.info(
+                    "Tool execution completed | tool=%s | duration=%.3fs",
+                    definition.name,
+                    duration,
+                )
+
+                return result
+
+            except Exception:
+                duration = perf_counter() - start_time
+
+                logger.exception(
+                    "Tool execution failed | tool=%s | duration=%.3fs",
+                    definition.name,
+                    duration,
+                )
+                raise
+
+        return logged_tool
+
+
     def _build_tools(
         self,
         allowed_tool_names: list[str],
@@ -108,7 +152,7 @@ class MarketingAgentHarness:
             definition = get_tool_definition(tool_name)
 
             structured_tool = StructuredTool.from_function(
-                func=definition.function,
+                func=self._wrap_tool_with_logging(definition),
                 name=definition.name,
                 description=definition.description,
                 args_schema=definition.input_schema,
@@ -292,12 +336,16 @@ class MarketingAgentHarness:
         allowed_tool_names = self._get_allowed_tool_names(
             agent_input.task_type
         )
-
+        logger.info(
+            "Marketing Harness started | request_id=%s | task_type=%s | allowed_tools=%s",
+            agent_input.request_id,
+            agent_input.task_type,
+            allowed_tool_names,
+        )
         # 2. Convert registry definitions into LangChain tools.
         tools = self._build_tools(
             allowed_tool_names
         )
-
         # 3. Build the graph.
         graph = self._build_graph(tools)
 
@@ -320,6 +368,15 @@ class MarketingAgentHarness:
         )
 
         # 6. Extract the final answer and execution history.
-        return self._build_harness_result(
+        harness_result = self._build_harness_result(
             result["messages"]
         )
+
+        logger.info(
+            "Marketing Harness completed | request_id=%s | iterations=%s | tool_calls=%s",
+            agent_input.request_id,
+            harness_result.iterations,
+            len(harness_result.tool_calls),
+        )
+
+        return harness_result
