@@ -61,21 +61,14 @@ def _build_department_summaries(
             agent_name=data.get("agent_name", "UnknownAgent"),
             status=data.get("status", "failed"),
             summary=data.get("summary", ""),
-            findings=[
-                _to_dict(item) or item
-                for item in data.get("findings", [])
-            ],
+            findings=data.get("findings", []),
             metrics=data.get("metrics", {}),
-            recommendations=[
-                _to_dict(item) or item
-                for item in data.get("recommendations", [])
-            ],
+            recommendations=data.get("recommendations", []),
             assumptions=data.get("assumptions", []),
             risks=data.get("risks", []),
-            errors=[
-                str(error)
-                for error in data.get("errors", [])
-            ],
+            errors=_extract_component_errors(
+                data.get("errors", [])
+            ),
         )
 
         summaries.append(summary)
@@ -161,10 +154,9 @@ def aggregate_final_response(
         state.get("pending_components", [])
     )
 
-    errors = [
-        str(error)
-        for error in state.get("errors", [])
-    ]
+    errors = _extract_component_errors(
+        state.get("errors", [])
+    )
 
     assumptions = []
     risks = []

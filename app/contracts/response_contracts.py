@@ -3,6 +3,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from app.contracts.agent_output import Finding, Recommendation
 from app.contracts.prediction_contracts import PredictionOutput
 from app.contracts.optimization_contracts import OptimizationOutput
 
@@ -14,11 +15,11 @@ class DepartmentSummary(BaseModel):
 
     summary: str = ""
 
-    findings: list[dict[str, Any]] = Field(default_factory=list)
+    findings: list[Finding] = Field(default_factory=list)
 
     metrics: dict[str, Any] = Field(default_factory=dict)
 
-    recommendations: list[dict[str, Any]] = Field(
+    recommendations: list[Recommendation] = Field(
         default_factory=list
     )
 

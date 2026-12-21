@@ -24,14 +24,16 @@ def create_task(
     task_id,
     capability,
     dependencies=None,
+    assigned_agent=None,
+    status="pending",
 ):
     return Task(
         task_id=task_id,
         description=f"Test task {task_id}",
         required_capability=capability,
-        assigned_agent=None,
+        assigned_agent=assigned_agent,
         dependencies=dependencies or [],
-        status="pending",
+        status=status,
     )
 
 
@@ -47,14 +49,8 @@ def create_mock_llm(tasks):
 
 def test_independent_tasks_have_no_dependencies(business_request):
     tasks = [
-        create_task(
-            "task_1",
-            "sales_performance_analysis",
-        ),
-        create_task(
-            "task_2",
-            "stock_level_monitoring",
-        ),
+        create_task("task_1", "sales_performance_analysis"),
+        create_task("task_2", "stock_level_monitoring"),
     ]
 
     llm = create_mock_llm(tasks)
@@ -67,14 +63,8 @@ def test_independent_tasks_have_no_dependencies(business_request):
 
 def test_valid_task_dependencies_are_accepted(business_request):
     tasks = [
-        create_task(
-            "task_1",
-            "sales_performance_analysis",
-        ),
-        create_task(
-            "task_2",
-            "stock_level_monitoring",
-        ),
+        create_task("task_1", "sales_performance_analysis"),
+        create_task("task_2", "stock_level_monitoring"),
         create_task(
             "task_3",
             "replenishment_requirement_analysis",
@@ -92,10 +82,7 @@ def test_valid_task_dependencies_are_accepted(business_request):
 
 def test_unknown_capability_is_rejected(business_request):
     tasks = [
-        create_task(
-            "task_1",
-            "unknown_business_capability",
-        ),
+        create_task("task_1", "unknown_business_capability"),
     ]
 
     llm = create_mock_llm(tasks)
@@ -108,14 +95,8 @@ def test_prediction_and_optimization_are_not_department_tasks(
     business_request,
 ):
     tasks = [
-        create_task(
-            "task_1",
-            "sales_performance_analysis",
-        ),
-        create_task(
-            "task_2",
-            "stock_level_monitoring",
-        ),
+        create_task("task_1", "sales_performance_analysis"),
+        create_task("task_2", "stock_level_monitoring"),
     ]
 
     llm = create_mock_llm(tasks)
@@ -136,3 +117,117 @@ def test_prediction_and_optimization_are_not_department_tasks(
         and "optimization" not in task.required_capability.lower()
         for task in result
     )
+
+
+# Dependency validation tests
+
+
+def test_duplicate_task_ids_are_rejected(business_request):
+    tasks = [
+        create_task("task_1", "sales_performance_analysis"),
+        create_task("task_1", "stock_level_monitoring"),
+    ]
+
+    llm = create_mock_llm(tasks)
+
+    with pytest.raises(ValueError):
+        create_execution_plan(llm, business_request)
+
+
+def test_duplicate_dependencies_are_rejected(business_request):
+    tasks = [
+        create_task("task_1", "sales_performance_analysis"),
+        create_task(
+            "task_2",
+            "stock_level_monitoring",
+            dependencies=["task_1", "task_1"],
+        ),
+    ]
+
+    llm = create_mock_llm(tasks)
+
+    with pytest.raises(ValueError):
+        create_execution_plan(llm, business_request)
+
+
+def test_unknown_dependency_is_rejected(business_request):
+    tasks = [
+        create_task(
+            "task_1",
+            "sales_performance_analysis",
+            dependencies=["unknown_task"],
+        ),
+    ]
+
+    llm = create_mock_llm(tasks)
+
+    with pytest.raises(ValueError):
+        create_execution_plan(llm, business_request)
+
+
+def test_self_dependency_is_rejected(business_request):
+    tasks = [
+        create_task(
+            "task_1",
+            "sales_performance_analysis",
+            dependencies=["task_1"],
+        ),
+    ]
+
+    llm = create_mock_llm(tasks)
+
+    with pytest.raises(ValueError):
+        create_execution_plan(llm, business_request)
+
+
+def test_circular_dependencies_are_rejected(business_request):
+    tasks = [
+        create_task(
+            "task_1",
+            "sales_performance_analysis",
+            dependencies=["task_2"],
+        ),
+        create_task(
+            "task_2",
+            "stock_level_monitoring",
+            dependencies=["task_1"],
+        ),
+    ]
+
+    llm = create_mock_llm(tasks)
+
+    with pytest.raises(ValueError):
+        create_execution_plan(llm, business_request)
+
+
+# Task assignment and status validation tests
+
+
+def test_assigned_agent_must_be_none(business_request):
+    tasks = [
+        create_task(
+            "task_1",
+            "sales_performance_analysis",
+            assigned_agent="SalesAgent",
+        ),
+    ]
+
+    llm = create_mock_llm(tasks)
+
+    with pytest.raises(ValueError):
+        create_execution_plan(llm, business_request)
+
+
+def test_task_status_must_be_pending(business_request):
+    tasks = [
+        create_task(
+            "task_1",
+            "sales_performance_analysis",
+            status="running",
+        ),
+    ]
+
+    llm = create_mock_llm(tasks)
+
+    with pytest.raises(ValueError):
+        create_execution_plan(llm, business_request)

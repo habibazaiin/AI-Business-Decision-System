@@ -1,4 +1,3 @@
-
 from app.contracts.agent_output import AgentOutput
 from app.contracts.supervisor_schemas import BusinessRequest, Task
 from app.orchestration import execution_coordinator as coordinator
@@ -285,10 +284,6 @@ def test_partial_agent_result_is_preserved_and_used(monkeypatch):
     assert task_statuses["T2"] == "completed"
 
 
-
-
-
-
 import pytest
 
 #Circular Dependency
@@ -401,8 +396,6 @@ def test_unknown_dependency_raises_error():
     assert state["agent_results"] == {}
 
 
-
-
 #Duplicate Task IDs
 def test_duplicate_task_ids_raise_error():
 
@@ -453,3 +446,123 @@ def test_duplicate_task_ids_raise_error():
         )
 
     assert state["agent_results"] == {}
+
+
+
+def test_self_dependency_raises_error():
+
+    task = Task(
+        task_id="T1",
+        description="Sales analysis",
+        required_capability="sales_performance_analysis",
+        assigned_agent="SalesAgent",
+        dependencies=["T1"],
+    )
+
+    request = BusinessRequest(
+        user_query="Analyze sales",
+        objective="Improve sales",
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="cannot depend on itself",
+    ):
+        coordinator.execute_tasks(
+            tasks=[task],
+            request=request,
+            request_id="test-request-id",
+            max_workers=2,
+        )
+
+
+def test_blocked_dependency_propagates_through_multiple_tasks(
+    monkeypatch,
+):
+
+    called_agents = []
+
+    def fake_get_agent_executor(agent_name):
+
+        def executor(agent_input):
+
+            called_agents.append(agent_name)
+
+            if agent_name == "SalesAgent":
+                raise RuntimeError("Sales failure")
+
+            raise AssertionError(
+                f"{agent_name} should not execute"
+            )
+
+        return executor
+
+    monkeypatch.setattr(
+        coordinator,
+        "get_agent_executor",
+        fake_get_agent_executor,
+    )
+
+    tasks = [
+        Task(
+            task_id="T1",
+            description="Sales analysis",
+            required_capability="sales_performance_analysis",
+            assigned_agent="SalesAgent",
+            dependencies=[],
+        ),
+        Task(
+            task_id="T2",
+            description="Marketing analysis",
+            required_capability="campaign_performance_analysis",
+            assigned_agent="MarketingAgent",
+            dependencies=["T1"],
+        ),
+        Task(
+            task_id="T3",
+            description="Finance analysis",
+            required_capability="cost_analysis",
+            assigned_agent="FinanceAgent",
+            dependencies=["T2"],
+        ),
+    ]
+
+    request = BusinessRequest(
+        user_query="Analyze business performance",
+        objective="Improve business performance",
+    )
+
+    state = {
+        "execution_plan": [
+            task.model_dump() for task in tasks
+        ],
+        "agent_results": {},
+        "errors": [],
+    }
+
+    results = coordinator.execute_tasks(
+        tasks=tasks,
+        request=request,
+        request_id="test-request-id",
+        max_workers=3,
+        state=state,
+    )
+
+    statuses = {
+        task["task_id"]: task["status"]
+        for task in state["execution_plan"]
+    }
+
+    assert called_agents == ["SalesAgent"]
+
+    assert results == {}
+    assert state["agent_results"] == {}
+
+    assert statuses == {
+        "T1": "failed",
+        "T2": "blocked",
+        "T3": "blocked",
+    }
+
+    assert any("T2" in error for error in state["errors"])
+    assert any("T3" in error for error in state["errors"])

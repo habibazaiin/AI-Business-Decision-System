@@ -183,13 +183,14 @@ def execute_tasks(
 
         while pending:
 
-            # 1. Block tasks whose dependencies failed or were blocked
-            _mark_blocked_tasks(
+            # 1. Propagate blocked status until no more tasks can be blocked
+            while _mark_blocked_tasks(
                 pending=pending,
                 failed=failed,
                 blocked=blocked,
                 state=state,
-            )
+            ):
+                pass
 
             if not pending:
                 break
