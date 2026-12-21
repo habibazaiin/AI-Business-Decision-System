@@ -417,6 +417,11 @@ def test_8_tool_loop_exhaustion_llm_fallback_and_strict_core_data(
     assert _has_required_core_data("budget_analysis", {"budget_analysis": {"total_allocated": 100}}) is True
     assert _extract_tool_error('{"error": "boom"}') == "boom"
 
+    # Isolate Groq test path from any GEMINI_API_KEY loaded via .env
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+
     # B. Tool loop exhaustion -> MUST return status='partial' with MAX_TOOL_ROUNDS_EXCEEDED
     class _FakeEndlessToolClient:
         class _Completions:
@@ -470,6 +475,23 @@ def test_8_tool_loop_exhaustion_llm_fallback_and_strict_core_data(
     assert fb_out.status == "partial"
     assert fb_out.metrics["execution_mode"] == "deterministic_fallback"
     assert any(e.code == "LLM_FALLBACK" for e in fb_out.errors)
+
+    # D. Gemini exception -> MUST fall back cleanly without network calls
+    import sys
+
+    def _raise_gemini(**kwargs):
+        raise RuntimeError("Gemini 503 unavailable")
+
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
+    monkeypatch.setitem(
+        sys.modules,
+        "langchain_google_genai",
+        SimpleNamespace(ChatGoogleGenerativeAI=_raise_gemini),
+    )
+    gem_fb_out = agent.run(req)
+    assert gem_fb_out.status == "partial"
+    assert gem_fb_out.metrics["execution_mode"] == "deterministic_fallback"
+    assert any(e.code == "LLM_FALLBACK" for e in gem_fb_out.errors)
 
 
 def test_9_operational_cost_simulation_multiplier():

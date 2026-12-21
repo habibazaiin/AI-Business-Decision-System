@@ -193,7 +193,12 @@ class FinanceAgent(BaseAgent):
         use_llm: bool = True,
         max_tool_rounds: int = 6,
     ):
-        self.model_name = model_name or os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+        self._explicit_model_name = model_name
+        self.model_name = (
+            model_name
+            or os.getenv("GEMINI_MODEL")
+            or os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+        )
         self.use_llm = use_llm
         self.max_tool_rounds = max_tool_rounds
 
@@ -227,19 +232,46 @@ class FinanceAgent(BaseAgent):
         return csv_path, start_date, end_date, date_assumption, allocation_method
 
     def run(self, agent_input: AgentInput) -> AgentOutput:
-        csv_path, start_date, end_date, date_assumption, allocation_method = self._resolve_params(
-            agent_input
+        csv_path, default_start, default_end, date_assumption, allocation_method = (
+            self._resolve_params(agent_input)
         )
 
-        api_key = os.getenv("GROQ_API_KEY")
-        if self.use_llm and api_key:
+        if not self.use_llm:
+            return self._run_deterministic(
+                agent_input,
+                csv_path=csv_path,
+                start_date=default_start,
+                end_date=default_end,
+                date_assumption=date_assumption,
+                allocation_method=allocation_method,
+                execution_mode="deterministic_direct",
+            )
+
+        provider = os.getenv("LLM_PROVIDER", "").strip().lower()
+        gemini_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+        groq_key = os.getenv("GROQ_API_KEY")
+        explicit = self._explicit_model_name or ""
+
+        use_gemini = (
+            explicit.startswith("gemini")
+            or provider == "gemini"
+            or (
+                not provider
+                and bool(gemini_key)
+                and not explicit.startswith(("openai/", "qwen/", "llama", "meta-"))
+            )
+        )
+
+        if use_gemini and gemini_key:
+            gemini_model = explicit or os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
             try:
-                return self._run_with_groq(
+                return self._run_with_gemini(
                     agent_input,
-                    api_key=api_key,
+                    api_key=gemini_key,
+                    model_name=gemini_model,
                     csv_path=csv_path,
-                    default_start=start_date,
-                    default_end=end_date,
+                    default_start=default_start,
+                    default_end=default_end,
                     date_assumption=date_assumption,
                     allocation_method=allocation_method,
                 )
@@ -247,35 +279,404 @@ class FinanceAgent(BaseAgent):
                 fallback_output = self._run_deterministic(
                     agent_input,
                     csv_path=csv_path,
-                    start_date=start_date,
-                    end_date=end_date,
+                    start_date=default_start,
+                    end_date=default_end,
                     date_assumption=date_assumption,
                     allocation_method=allocation_method,
                     execution_mode="deterministic_fallback",
                 )
                 fallback_output.status = "partial"
+                fallback_output.assumptions.append(
+                    f"Executed deterministic analytics fallback due to Gemini LLM error: {type(exc).__name__}."
+                )
                 fallback_output.errors.append(
                     AgentError(
                         code="LLM_FALLBACK",
-                        message=(
-                            f"Groq LLM execution failed ({type(exc).__name__}: {exc}); "
-                            "returned deterministic fallback output."
-                        ),
+                        message=f"Gemini LLM execution failed ({type(exc).__name__}: {str(exc)}); returned deterministic fallback output.",
                     )
-                )
-                fallback_output.assumptions.append(
-                    f"Executed deterministic analytics fallback due to Groq LLM error: {type(exc).__name__}."
                 )
                 return fallback_output
 
-        return self._run_deterministic(
-            agent_input,
+        if not groq_key:
+            fallback_output = self._run_deterministic(
+                agent_input,
+                csv_path=csv_path,
+                start_date=default_start,
+                end_date=default_end,
+                date_assumption=date_assumption,
+                allocation_method=allocation_method,
+                execution_mode="deterministic_fallback",
+            )
+            fallback_output.status = "partial"
+            fallback_output.assumptions.append(
+                "No LLM API key (GEMINI_API_KEY / GROQ_API_KEY) configured; executed deterministic financial analytics."
+            )
+            fallback_output.errors.append(
+                AgentError(
+                    code="MISSING_LLM_API_KEY",
+                    message="Neither GEMINI_API_KEY nor GROQ_API_KEY is set; executed deterministic fallback.",
+                )
+            )
+            return fallback_output
+
+        try:
+            return self._run_with_groq(
+                agent_input,
+                api_key=groq_key,
+                csv_path=csv_path,
+                default_start=default_start,
+                default_end=default_end,
+                date_assumption=date_assumption,
+                allocation_method=allocation_method,
+            )
+        except Exception as exc:
+            fallback_output = self._run_deterministic(
+                agent_input,
+                csv_path=csv_path,
+                start_date=default_start,
+                end_date=default_end,
+                date_assumption=date_assumption,
+                allocation_method=allocation_method,
+                execution_mode="deterministic_fallback",
+            )
+            fallback_output.status = "partial"
+            fallback_output.assumptions.append(
+                f"Executed deterministic analytics fallback due to Groq LLM error: {type(exc).__name__}."
+            )
+            fallback_output.errors.append(
+                AgentError(
+                    code="LLM_FALLBACK",
+                    message=f"Groq LLM execution failed ({type(exc).__name__}: {str(exc)}); returned deterministic fallback output.",
+                )
+            )
+            return fallback_output
+
+    def _run_with_gemini(
+        self,
+        agent_input: AgentInput,
+        api_key: str,
+        *,
+        model_name: str = "gemini-3.5-flash-lite",
+        csv_path: Optional[str] = None,
+        default_start: str,
+        default_end: str,
+        date_assumption: Optional[str] = None,
+        allocation_method: str = "revenue",
+    ) -> AgentOutput:
+        from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
+        from langchain_google_genai import ChatGoogleGenerativeAI
+
+        def _extract_text(content: Any) -> str:
+            if isinstance(content, str):
+                return content.strip()
+            if isinstance(content, list):
+                parts = []
+                for block in content:
+                    if isinstance(block, str):
+                        parts.append(block)
+                    elif isinstance(block, dict) and "text" in block:
+                        parts.append(str(block["text"]))
+                return "\n".join(parts).strip()
+            return str(content or "").strip()
+
+        execution_metrics: dict[str, Any] = {"execution_mode": "llm_tool_calling"}
+        tool_execution_log: list[dict[str, Any]] = []
+        tool_executor = build_finance_tool_executor(
+            execution_metrics=execution_metrics,
             csv_path=csv_path,
-            start_date=start_date,
-            end_date=end_date,
-            date_assumption=date_assumption,
-            allocation_method=allocation_method,
-            execution_mode="deterministic",
+            default_start_date=default_start,
+            default_end_date=default_end,
+            default_allocation_method=allocation_method,
+        )
+
+        upstream_insights = {
+            k: v
+            for k, v in (agent_input.context or {}).items()
+            if k not in _FILTER_AND_SIM_KEYS
+        }
+
+        task_prompt = (
+            f"### Orchestrator Task Payload\n"
+            f"- **Task Type**: {agent_input.task_type}\n"
+            f"- **Task Description**: {agent_input.task_description}\n"
+            f"- **User Request**: {agent_input.user_request}\n"
+            f"- **Objective**: {agent_input.objective}\n"
+            f"- **Effective Reporting Period**: {default_start} to {default_end}\n"
+            f"- **Allocation Method**: {allocation_method}\n"
+            f"- **Context**: {json.dumps(agent_input.context, default=str)}\n"
+            f"- **Constraints**: {json.dumps(agent_input.constraints, default=str)}\n"
+            f"- **Data References**: {agent_input.data_references}\n"
+        )
+
+        if upstream_insights:
+            task_prompt += (
+                f"\n### Cross-Department Insights Passed by Orchestrator\n"
+                f"Align your financial analysis and recommendations with these upstream agent outputs:\n"
+                f"{json.dumps(upstream_insights, default=str)}\n"
+            )
+
+        task_prompt += (
+            "\nYou MUST call your financial tools first to retrieve verified data and compute exact "
+            "metrics before producing your final executive analysis."
+        )
+
+        llm = ChatGoogleGenerativeAI(
+            model=model_name,
+            temperature=0.1,
+            google_api_key=api_key,
+        )
+        llm_with_tools = llm.bind_tools(FINANCE_TOOL_SCHEMAS)
+
+        lc_messages: list[Any] = [
+            SystemMessage(content=FINANCE_SYSTEM_PROMPT),
+            HumanMessage(content=task_prompt),
+        ]
+
+        analysis_text = ""
+        final_analysis_received = False
+
+        for round_idx in range(self.max_tool_rounds):
+            ai_msg = llm_with_tools.invoke(lc_messages)
+            lc_messages.append(ai_msg)
+
+            tool_calls = getattr(ai_msg, "tool_calls", None) or []
+            if not tool_calls:
+                analysis_text = _extract_text(ai_msg.content)
+                final_analysis_received = bool(analysis_text)
+                break
+
+            for idx, tc in enumerate(tool_calls):
+                fn_name = tc.get("name", "")
+                tc_id = tc.get("id") or f"call_{round_idx}_{idx}"
+                fn_args = tc.get("args") or {}
+                if isinstance(fn_args, str):
+                    fn_args = json.loads(fn_args or "{}")
+
+                tool_fn = tool_executor.get(fn_name)
+                if not tool_fn:
+                    err_msg = f"Unknown tool: {fn_name}"
+                    tool_result = json.dumps({"error": err_msg})
+                    tool_execution_log.append(
+                        {"tool": fn_name, "status": "error", "error": err_msg}
+                    )
+                else:
+                    try:
+                        tool_result = tool_fn(**fn_args)
+                        returned_err = _extract_tool_error(tool_result)
+                        if returned_err:
+                            tool_execution_log.append(
+                                {
+                                    "tool": fn_name,
+                                    "args": fn_args,
+                                    "status": "error",
+                                    "error": returned_err,
+                                }
+                            )
+                        else:
+                            tool_execution_log.append(
+                                {"tool": fn_name, "args": fn_args, "status": "ok", "error": None}
+                            )
+                    except Exception as tool_err:
+                        err_msg = f"Tool execution failed: {str(tool_err)}"
+                        tool_result = json.dumps({"error": err_msg})
+                        tool_execution_log.append(
+                            {"tool": fn_name, "status": "error", "error": err_msg}
+                        )
+
+                lc_messages.append(
+                    ToolMessage(content=tool_result, tool_call_id=tc_id, name=fn_name)
+                )
+
+        successful_tools = [t for t in tool_execution_log if t["status"] == "ok"]
+        failed_tools = [t for t in tool_execution_log if t["status"] == "error"]
+
+        if not successful_tools:
+            fallback_output = self._run_deterministic(
+                agent_input,
+                csv_path=csv_path,
+                start_date=default_start,
+                end_date=default_end,
+                date_assumption=date_assumption,
+                allocation_method=allocation_method,
+                execution_mode="deterministic_fallback",
+            )
+            fallback_output.status = "partial"
+            fallback_output.assumptions.append(
+                "Switched to deterministic analytics because no LLM tool call completed successfully."
+            )
+            fallback_output.errors.append(
+                AgentError(
+                    code="NO_VERIFIED_TOOL_CALL",
+                    message="LLM completed without a successful tool call; returned deterministic fallback.",
+                )
+            )
+            for ft in failed_tools:
+                fallback_output.errors.append(
+                    AgentError(
+                        code="TOOL_EXECUTION_FAILED",
+                        message=f"{ft['tool']}: {ft['error']}",
+                    )
+                )
+            return fallback_output
+
+        if "structured_data" not in execution_metrics:
+            ctx = agent_input.context or {}
+            constraints = agent_input.constraints or {}
+            product_id = ctx.get("product_id") or constraints.get("product_id")
+            category = ctx.get("category") or constraints.get("category")
+
+            df = load_finance_dataframe(
+                csv_path=csv_path,
+                start_date=default_start,
+                end_date=default_end,
+                product_id=product_id,
+                allocation_method=allocation_method,  # type: ignore[arg-type]
+            )
+            if category and not df.empty and "category" in df.columns:
+                df = df[
+                    df["category"].astype(str).str.strip().str.lower()
+                    == category.strip().lower()
+                ]
+
+            budgets_df = (
+                None
+                if csv_path
+                else load_budgets_dataframe(start_date=default_start, end_date=default_end)
+            )
+            po_df = None
+            table_cov = None
+            if not csv_path:
+                try:
+                    po_df = fetch_purchase_orders_summary(
+                        start_date=default_start, end_date=default_end
+                    )
+                except Exception:
+                    po_df = None
+                try:
+                    table_cov = fetch_table_date_coverage()
+                except Exception:
+                    table_cov = None
+
+            base_analysis = compute_financial_metrics(
+                df,
+                budgets_df=budgets_df,
+                po_df=po_df,
+                table_coverage=table_cov,
+                query_start_date=default_start,
+                query_end_date=default_end,
+            )
+            execution_metrics.setdefault("pnl", base_analysis["pnl"])
+            execution_metrics.setdefault("budget_analysis", base_analysis["budget_analysis"])
+            execution_metrics.setdefault("cost_coverage", base_analysis["cost_coverage"])
+            execution_metrics.setdefault("data_coverage", base_analysis["data_coverage"])
+            execution_metrics.setdefault("data_quality", base_analysis["data_quality"])
+            execution_metrics.setdefault("expense_trends", base_analysis["expense_trends"])
+            execution_metrics.setdefault(
+                "next_month_projection", base_analysis["next_month_projection"]
+            )
+            execution_metrics.setdefault("anomalies", base_analysis["anomalies"])
+            execution_metrics["structured_data"] = base_analysis["structured_data"]
+
+        structured_data = execution_metrics.pop("structured_data", {})
+        execution_metrics["tool_execution_summary"] = {
+            "total_calls": len(tool_execution_log),
+            "succeeded": len(successful_tools),
+            "failed": len(failed_tools),
+            "final_analysis_received": final_analysis_received,
+            "tools_used": [t["tool"] for t in successful_tools],
+        }
+
+        errors: list[AgentError] = []
+        extra_risks: list[str] = []
+
+        if not final_analysis_received:
+            errors.append(
+                AgentError(
+                    code="MAX_TOOL_ROUNDS_EXCEEDED",
+                    message=(
+                        f"Reached max_tool_rounds ({self.max_tool_rounds}) without receiving a "
+                        "final LLM analysis message."
+                    ),
+                )
+            )
+            extra_risks.append(
+                f"Tool calling loop exhausted {self.max_tool_rounds} rounds before final narrative synthesis."
+            )
+
+        analysis_section = (
+            analysis_text
+            if final_analysis_received
+            else "Tool loop hit max_tool_rounds before narrative synthesis. Summarize strictly from Exact Tool Metrics below."
+        )
+        structured_llm = llm.with_structured_output(_FinanceLLMReport)
+        structuring_prompt = (
+            "You are a strict financial report formatter. Populate every field of the schema "
+            "accurately using ONLY the verified numbers and product IDs below.\n\n"
+            f"{FINANCE_JSON_FORMAT_INSTRUCTIONS}\n\n"
+            f"### Verified Analysis Summary\n{analysis_section}\n\n"
+            f"### Exact Tool Metrics\n{json.dumps(execution_metrics, default=str)}"
+        )
+        report = structured_llm.invoke(structuring_prompt)
+
+        default_accounting_assumptions = [
+            f"Shared daily expenses and ad spend use {allocation_method}-based allocation across products; product-linked expenses are assigned directly.",
+            "Net Revenue = Gross Revenue - Discounts - Refunds (pre-tax; tax excluded from revenue).",
+        ]
+        assumptions = list(
+            dict.fromkeys(
+                (report.assumptions or default_accounting_assumptions)
+                + ([date_assumption] if date_assumption else [])
+            )
+        )
+        merged_risks = list(
+            dict.fromkeys(report.risks + execution_metrics.get("anomalies", []) + extra_risks)
+        )
+
+        for ft in failed_tools:
+            errors.append(
+                AgentError(
+                    code="TOOL_EXECUTION_FAILED",
+                    message=f"{ft['tool']}: {ft['error']}",
+                )
+            )
+            merged_risks = list(
+                dict.fromkeys(merged_risks + [f"Tool '{ft['tool']}' failed: {ft['error']}"])
+            )
+
+        if not _has_required_core_data(
+            agent_input.task_type, execution_metrics, objective=agent_input.objective
+        ):
+            errors.append(
+                AgentError(
+                    code="NO_FINANCIAL_DATA",
+                    message=(
+                        f"Required financial metrics for task_type '{agent_input.task_type}' "
+                        "were not returned for the requested filters."
+                    ),
+                )
+            )
+
+        status = "partial" if errors else "completed"
+
+        return AgentOutput(
+            request_id=agent_input.request_id,
+            task_id=agent_input.task_id,
+            agent_name=agent_input.agent_name or self.name,
+            status=status,
+            summary=report.summary,
+            data=structured_data,
+            findings=[
+                Finding(title=f.title, description=f.description, evidence=f.evidence)
+                for f in report.findings
+            ],
+            metrics=execution_metrics,
+            assumptions=assumptions,
+            risks=merged_risks,
+            recommendations=[
+                Recommendation(action=r.action, reason=r.reason, priority=r.priority)
+                for r in report.recommendations
+            ],
+            errors=errors,
         )
 
     def _run_with_groq(
@@ -349,6 +750,7 @@ class FinanceAgent(BaseAgent):
                     tools=FINANCE_TOOL_SCHEMAS,
                     tool_choice=desired_choice,
                     temperature=0.1,
+                    max_tokens=2048,
                 )
             except Exception as exc:
                 if desired_choice == "required" and getattr(exc, "status_code", None) == 400:
@@ -358,6 +760,7 @@ class FinanceAgent(BaseAgent):
                         tools=FINANCE_TOOL_SCHEMAS,
                         tool_choice="auto",
                         temperature=0.1,
+                        max_tokens=2048,
                     )
                 else:
                     raise
@@ -547,7 +950,7 @@ class FinanceAgent(BaseAgent):
                 f"Tool calling loop exhausted {self.max_tool_rounds} rounds before final narrative synthesis."
             )
 
-        # Step 2: Structured JSON formatting pass via Groq JSON mode
+        # Step 2: Structured JSON formatting pass via Groq JSON mode (with cross-model fallback)
         analysis_section = (
             analysis_text
             if final_analysis_received
@@ -571,14 +974,36 @@ class FinanceAgent(BaseAgent):
             },
         ]
 
-        structured_response = client.chat.completions.create(
-            model=self.model_name,
-            messages=structuring_messages,
-            response_format={"type": "json_object"},
-            temperature=0.0,
-        )
+        try:
+            structured_response = client.chat.completions.create(
+                model=self.model_name,
+                messages=structuring_messages,
+                response_format={"type": "json_object"},
+                temperature=0.0,
+                max_tokens=2500,
+            )
+        except Exception as json_exc:
+            if getattr(json_exc, "status_code", None) == 400:
+                structured_response = client.chat.completions.create(
+                    model=self.model_name,
+                    messages=structuring_messages,
+                    temperature=0.0,
+                    max_tokens=2500,
+                )
+            else:
+                raise
 
-        raw_json = structured_response.choices[0].message.content or "{}"
+        raw_json = (structured_response.choices[0].message.content or "{}").strip()
+        if "<think>" in raw_json and "</think>" in raw_json:
+            raw_json = raw_json.split("</think>", 1)[1].strip()
+        if raw_json.startswith("```"):
+            lines = raw_json.splitlines()
+            if lines and lines[0].startswith("```"):
+                lines = lines[1:]
+            if lines and lines[-1].strip() == "```":
+                lines = lines[:-1]
+            raw_json = "\n".join(lines).strip()
+
         report = _FinanceLLMReport.model_validate_json(raw_json)
 
         default_accounting_assumptions = [
