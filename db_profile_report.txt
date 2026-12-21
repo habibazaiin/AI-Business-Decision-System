@@ -1,0 +1,805 @@
+transaction_read_only  = on
+transaction_isolation  = repeatable read
+Session verified: read-only, one REPEATABLE READ snapshot for all sections.
+
+==============================================================================
+KEY RELIABILITY PRE-CHECK (applies to every section below)
+==============================================================================
+
+--- Rows excluded from metrics (NULL or duplicated key) ---
+           table         key  rows  null_key_rows  duplicated_keys  rows_excluded  excluded_pct
+    sales.orders    order_id 76940              0                0              0           0.0
+ shared.products  product_id    40              0                0              0           0.0
+shared.customers customer_id  5000              0                0              0           0.0
+
+No NULL or duplicated keys in orders, products or customers.
+
+==============================================================================
+1. DATABASE OVERVIEW
+==============================================================================
+
+--- Row counts ---
+            table   rows
+     sales.orders  76940
+sales.order_items 130304
+  shared.products     40
+ shared.customers   5000
+ shared.suppliers      8
+shared.warehouses      5
+
+--- Distinct entities ---
+ orders  order_items  customers  products  customers_with_orders
+  76940       130304       5000        40                   5000
+
+--- Products by shared.products.is_active ---
+ is_active  products
+      True        38
+     False         2
+
+==============================================================================
+2. ORDERS AND TIME COVERAGE (all statuses)
+==============================================================================
+
+--- Date range ---
+        first_order          last_order  distinct_dates  null_dates
+2025-01-01 08:05:00 2026-12-13 23:55:00             712           0
+
+--- Orders by year and month ---
+ year  month  orders  days_in_range  orders_per_day
+ 2025      1    2766             31           89.23
+ 2025      2    2488             28           88.86
+ 2025      3    2679             31           86.42
+ 2025      4    2744             30           91.47
+ 2025      5    2868             31           92.52
+ 2025      6    3073             30          102.43
+ 2025      7    3155             31          101.77
+ 2025      8    2749             31           88.68
+ 2025      9    2795             30           93.17
+ 2025     10    2844             31           91.74
+ 2025     11    3979             30          132.63
+ 2025     12    3571             31          115.19
+ 2026      1    3506             31          113.10
+ 2026      2    3048             28          108.86
+ 2026      3    3375             31          108.87
+ 2026      4    3333             30          111.10
+ 2026      5    3408             31          109.94
+ 2026      6    3775             30          125.83
+ 2026      7    3823             31          123.32
+ 2026      8    3460             31          111.61
+ 2026      9    3176             30          105.87
+ 2026     10    3460             31          111.61
+ 2026     11    5016             30          167.20
+ 2026     12    1849             13          142.23
+
+--- Orders per month: distribution ---
+statistic  orders
+    count   24.00
+     mean 3205.83
+      std  615.98
+      min 1849.00
+      25% 2787.75
+      50% 3165.50
+      75% 3471.50
+      max 5016.00
+
+--- Orders per calendar day: distribution (zero-order days included) ---
+statistic  orders
+    count  712.00
+     mean  108.06
+      std   27.01
+      min   53.00
+      25%   91.00
+      50%  103.00
+      75%  118.00
+      max  265.00
+
+--- Orders by weekday ---
+  weekday  orders  avg_per_day
+   Monday   10382       102.79
+  Tuesday   10175       100.74
+Wednesday   10375       101.72
+ Thursday   12574       123.27
+   Friday   12613       123.66
+ Saturday   10430       102.25
+   Sunday   10391       101.87
+
+--- 10 busiest days ---
+      date  orders
+2026-11-27     265
+2026-11-20     256
+2026-11-19     248
+2026-11-26     245
+2026-11-22     215
+2026-11-28     214
+2026-11-21     209
+2026-11-15     208
+2026-11-24     207
+2026-11-30     204
+
+Calendar days in range: 712
+Days with no orders:    0
+
+==============================================================================
+3. ORDER STATUS ANALYSIS
+==============================================================================
+
+--- Orders, quantities and revenue by status ---
+order_status  orders  pct_of_orders  orders_without_items    units  gross_sales  net_revenue
+   completed   70027          91.02                     0 155235.0  229795660.0  214184383.0
+    returned    3883           5.05                     0   8689.0   12823060.0   11969225.5
+   cancelled    3030           3.94                     0   6730.0    9881610.0    9203191.5
+
+==============================================================================
+4. SALES AND REVENUE ANALYSIS
+==============================================================================
+Formulas (line level, then summed):
+    gross sales  = quantity * unit_price
+    discounts    = COALESCE(discount_amount, 0)
+    net revenue  = gross sales - discounts
+    units sold   = SUM(quantity)
+    AOV          = net revenue / distinct orders that have at least one item
+
+Assumptions:
+    - discount_amount is the total discount for the line, not per unit
+      (same as app/data/sources/finance_loader.py).
+    - Lines with a NULL quantity or unit_price add nothing to gross, discount
+      or net revenue, so that net = gross - discount always holds.
+    - No tax, shipping or refunds are included.
+    - "Completed" means order_status = 'completed' (case/space insensitive).
+      No other status is classed as valid or invalid.
+    - Units are SUM(quantity) over lines with a quantity, even if unit_price is
+      NULL (such a line adds units but no revenue).
+    - Dimension tables (orders, products, customers) are joined only through
+      rows whose key is unique and not NULL. Rows with a duplicated or NULL
+      key are EXCLUDED, never silently picked, so they cannot multiply revenue
+      or order counts. This makes the affected metrics incomplete; the size
+      of the exclusion is printed up front and in the data quality section.
+      Duplicate keys in sales.order_items are not excluded (they may be real
+      repeat lines) but are flagged because they could overstate revenue.
+    - Safety: the whole run uses ONE read-only REPEATABLE READ transaction.
+      Both settings are verified before any profiling query, and every
+      statement is also checked to be a SELECT/WITH/SHOW.
+
+--- Overall (ALL statuses, not a valid-sales figure) ---
+ orders_with_items  units_sold  gross_sales  total_discount  net_revenue  avg_order_value
+             76940      170654  252500330.0      17143530.0  235356800.0          3058.97
+
+--- By order status ---
+order_status  orders_with_items  units_sold  gross_sales  total_discount  net_revenue  avg_order_value
+   completed              70027      155235  229795660.0      15611277.0  214184383.0          3058.60
+    returned               3883        8689   12823060.0        853834.5   11969225.5          3082.47
+   cancelled               3030        6730    9881610.0        678418.5    9203191.5          3037.36
+
+--- Completed orders only ---
+ orders_with_items  units_sold  gross_sales  total_discount  net_revenue  avg_order_value
+             70027      155235  229795660.0      15611277.0  214184383.0           3058.6
+
+The tables above count only orders that have order lines (avg_order_value divides by those orders).
+
+--- Orders without order lines (excluded from the metrics above) ---
+                                  scope  orders  orders_without_lines  pct_without_lines
+                  COMPLETED orders only   70027                     0                0.0
+ALL statuses (not a valid-sales figure)   76940                     0                0.0
+
+==============================================================================
+5. PRODUCT ANALYSIS
+==============================================================================
+
+Products in catalogue:               40
+With order lines (any status):       38
+With completed sales:                38
+
+--- Products without completed sales ---
+product_id           product_name    category  lines_all
+  PROD_039 Legacy Wired Earphones Electronics          0
+  PROD_040   Old Gen Fitness Band Electronics          0
+
+Rankings and category totals below use COMPLETED orders only.
+
+--- Top 10 by quantity sold ---
+product_id                  product_name               category  units_sold  net_revenue
+  PROD_020   Running Sneakers Ultralight  Fashion & Accessories        4262    7733212.5
+  PROD_026     Electric Sonic Toothbrush Beauty & Personal Care        4254    3883446.0
+  PROD_012           Smart LED Desk Lamp         Home & Kitchen        4246    3007852.0
+  PROD_023      Merino Wool Winter Scarf  Fashion & Accessories        4235    1934740.5
+  PROD_008        20000mAh PD Power Bank            Electronics        4214    5074602.0
+  PROD_006  Mechanical Wireless Keyboard            Electronics        4199   10770237.5
+  PROD_005      4K Webcam Auto-Focus Pro            Electronics        4179    8183490.0
+  PROD_027 Vitamin C Hydration Serum Set Beauty & Personal Care        4179    2410839.0
+  PROD_019     Minimalist Leather Wallet  Fashion & Accessories        4169    2092554.0
+  PROD_017    Anti-Theft Laptop Backpack  Fashion & Accessories        4168    4474477.5
+
+--- Top 10 by net revenue ---
+product_id                         product_name              category  units_sold  net_revenue
+  PROD_009                Espresso Coffee Maker        Home & Kitchen        3954   17680080.0
+  PROD_016       Non-Stick Granite Cookware Set        Home & Kitchen        3941   15443190.0
+  PROD_010                 Digital Air Fryer 5L        Home & Kitchen        4014   13644247.5
+  PROD_013             Cordless Handheld Vacuum        Home & Kitchen        4115   11903380.0
+  PROD_002              Smart Fitness Watch Pro           Electronics        3866   11515360.0
+  PROD_033        Adjustable Dumbbell Pair 20kg     Sports & Outdoors        4088   10884720.0
+  PROD_006         Mechanical Wireless Keyboard           Electronics        4199   10770237.5
+  PROD_022       Classic Chronograph Wristwatch Fashion & Accessories        4053    9829950.0
+  PROD_001 Wireless Noise-Cancelling Headphones           Electronics        4113    9396730.0
+  PROD_005             4K Webcam Auto-Focus Pro           Electronics        4179    8183490.0
+
+--- Bottom 10 by quantity sold (products with sales) ---
+product_id                   product_name               category  units_sold  net_revenue
+  PROD_002        Smart Fitness Watch Pro            Electronics        3866   11515360.0
+  PROD_032     Argan Oil Hair Care Bundle Beauty & Personal Care        3869    2494764.0
+  PROD_016 Non-Stick Granite Cookware Set         Home & Kitchen        3941   15443190.0
+  PROD_014     Electric Glass Kettle 1.7L         Home & Kitchen        3949    3262784.5
+  PROD_009          Espresso Coffee Maker         Home & Kitchen        3954   17680080.0
+  PROD_018   Polarized Aviator Sunglasses  Fashion & Accessories        3982    2519876.0
+  PROD_007       Ergonomic Vertical Mouse            Electronics        3990    3542502.5
+  PROD_010           Digital Air Fryer 5L         Home & Kitchen        4014   13644247.5
+  PROD_015           Smart Aroma Diffuser         Home & Kitchen        4016    2387392.0
+  PROD_035       Resistance Bands Pro Kit      Sports & Outdoors        4024    1461525.0
+
+--- Sales by category ---
+              category  products  products_sold  units_sold  net_revenue  revenue_share_pct
+        Home & Kitchen         8              8       32308   68925031.0              32.18
+           Electronics        10              8       32718   57367413.0              26.78
+ Fashion & Accessories         8              8       33065   41063007.0              19.17
+Beauty & Personal Care         8              8       32685   28429017.0              13.27
+     Sports & Outdoors         6              6       24459   18399915.0               8.59
+
+Historical unit_price vs current selling_price (all statuses, before discount)
+
+--- Line-level comparison ---
+ lines   same  historical_lower  historical_higher  not_comparable
+130304 130304                 0                  0               0
+
+--- Per product ---
+product_id  current_price  min_historical  avg_historical  max_historical  distinct_prices  avg_diff_pct
+  PROD_001         2450.0          2450.0          2450.0          2450.0                1           0.0
+  PROD_002         3200.0          3200.0          3200.0          3200.0                1           0.0
+  PROD_003          890.0           890.0           890.0           890.0                1           0.0
+  PROD_004         1450.0          1450.0          1450.0          1450.0                1           0.0
+  PROD_005         2100.0          2100.0          2100.0          2100.0                1           0.0
+  PROD_006         2750.0          2750.0          2750.0          2750.0                1           0.0
+  PROD_007          950.0           950.0           950.0           950.0                1           0.0
+  PROD_008         1290.0          1290.0          1290.0          1290.0                1           0.0
+  PROD_009         4800.0          4800.0          4800.0          4800.0                1           0.0
+  PROD_010         3650.0          3650.0          3650.0          3650.0                1           0.0
+  PROD_011          420.0           420.0           420.0           420.0                1           0.0
+  PROD_012          760.0           760.0           760.0           760.0                1           0.0
+  PROD_013         3100.0          3100.0          3100.0          3100.0                1           0.0
+  PROD_014          890.0           890.0           890.0           890.0                1           0.0
+  PROD_015          640.0           640.0           640.0           640.0                1           0.0
+  PROD_016         4200.0          4200.0          4200.0          4200.0                1           0.0
+  PROD_017         1150.0          1150.0          1150.0          1150.0                1           0.0
+  PROD_018          680.0           680.0           680.0           680.0                1           0.0
+  PROD_019          540.0           540.0           540.0           540.0                1           0.0
+  PROD_020         1950.0          1950.0          1950.0          1950.0                1           0.0
+  PROD_021         1480.0          1480.0          1480.0          1480.0                1           0.0
+  PROD_022         2600.0          2600.0          2600.0          2600.0                1           0.0
+  PROD_023          490.0           490.0           490.0           490.0                1           0.0
+  PROD_024         1790.0          1790.0          1790.0          1790.0                1           0.0
+  PROD_025         1320.0          1320.0          1320.0          1320.0                1           0.0
+  PROD_026          980.0           980.0           980.0           980.0                1           0.0
+  PROD_027          620.0           620.0           620.0           620.0                1           0.0
+  PROD_028         1120.0          1120.0          1120.0          1120.0                1           0.0
+  PROD_029         1450.0          1450.0          1450.0          1450.0                1           0.0
+  PROD_030          550.0           550.0           550.0           550.0                1           0.0
+  PROD_031          720.0           720.0           720.0           720.0                1           0.0
+  PROD_032          690.0           690.0           690.0           690.0                1           0.0
+  PROD_033         2850.0          2850.0          2850.0          2850.0                1           0.0
+  PROD_034          520.0           520.0           520.0           520.0                1           0.0
+  PROD_035          390.0           390.0           390.0           390.0                1           0.0
+  PROD_036          340.0           340.0           340.0           340.0                1           0.0
+  PROD_037          280.0           280.0           280.0           280.0                1           0.0
+  PROD_038          450.0           450.0           450.0           450.0                1           0.0
+
+==============================================================================
+6. CUSTOMER ANALYSIS (aggregates only, no personal data)
+==============================================================================
+
+--- Customers and order linkage ---
+ customer_rows  distinct_customers  customers_with_orders  customers_with_completed_orders  orders_with_customer_id  orders_without_customer_id
+          5000                5000                   5000                             5000                    76940                           0
+
+Repeat purchase rate = customers with 2 or more distinct orders
+                       / customers with 1 or more orders * 100
+Orders without a customer_id are excluded.
+
+--- Repeat purchases ---
+                                  scope  customers_with_orders  with_multiple_orders  repeat_rate_pct  avg_orders  max_orders
+                  COMPLETED orders only                   5000                  5000            100.0       14.01          30
+ALL statuses (not a valid-sales figure)                   5000                  5000            100.0       15.39          32
+
+--- Customer distribution by customer_segment ---
+customer_segment  customers  pct_of_customers
+         Regular       2299             45.98
+             New       1411             28.22
+             VIP        700             14.00
+         At-Risk        590             11.80
+
+--- Sales by customer_segment - COMPLETED orders only ---
+customer_segment  buying_customers  orders  orders_with_items  units_sold  gross_sales  total_discount  net_revenue  avg_order_value
+         Regular              2299   32170              32170       71451  106053280.0       7182938.5   98870341.5          3073.37
+             New              1411   19984              19984       44377   65625390.0       4461102.5   61164287.5          3060.66
+             VIP               700    9706               9706       21376   31166080.0       2132316.5   29033763.5          2991.32
+         At-Risk               590    8167               8167       18031   26950910.0       1834919.5   25115990.5          3075.30
+
+--- Sales by customer_segment - ALL statuses (not a valid-sales figure) ---
+customer_segment  buying_customers  orders  orders_with_items  units_sold  gross_sales  total_discount  net_revenue  avg_order_value
+         Regular              2299   35284              35284       78364  116363960.0       7868955.5  108495004.5          3074.91
+             New              1411   21970              21970       48781   72114350.0       4900580.5   67213769.5          3059.34
+             VIP               700   10701              10701       23633   34396100.0       2344622.0   32051478.0          2995.19
+         At-Risk               590    8985               8985       19876   29625920.0       2029372.0   27596548.0          3071.40
+
+==============================================================================
+7. DATA QUALITY (all statuses)
+==============================================================================
+
+Checks run: 46. Checks with findings: 2. Checks that could not run: 0.
+
+--- Findings (count > 0) ---
+      area                                        check  count  out_of   pct
+suspicious                    quantity above Q3 + 3*IQR  32518  130304 24.96
+suspicious days with order count above mean + 3 std dev     18     712  2.53
+
+--- Checks with no findings ---
+      area                                                                       check
+      null                                      sales.orders.order_id is NULL or blank
+      null                                   sales.orders.customer_id is NULL or blank
+      null                                    sales.orders.order_date is NULL or blank
+      null                                  sales.orders.order_status is NULL or blank
+      null                                       sales.orders.channel is NULL or blank
+      null                                        sales.orders.region is NULL or blank
+      null                            sales.order_items.order_item_id is NULL or blank
+      null                                 sales.order_items.order_id is NULL or blank
+      null                               sales.order_items.product_id is NULL or blank
+      null                                 sales.order_items.quantity is NULL or blank
+      null                               sales.order_items.unit_price is NULL or blank
+      null                          sales.order_items.discount_amount is NULL or blank
+      null                                 shared.products.product_id is NULL or blank
+      null                               shared.products.product_name is NULL or blank
+      null                                   shared.products.category is NULL or blank
+      null                              shared.products.selling_price is NULL or blank
+      null                               shared.customers.customer_id is NULL or blank
+      null                          shared.customers.customer_segment is NULL or blank
+      null                               shared.suppliers.supplier_id is NULL or blank
+      null                             shared.warehouses.warehouse_id is NULL or blank
+ duplicate                sales.orders extra rows per order_id (declared PK: order_id)
+ duplicate sales.order_items extra rows per order_item_id (declared PK: order_item_id)
+ duplicate         shared.products extra rows per product_id (declared PK: product_id)
+ duplicate      shared.customers extra rows per customer_id (declared PK: customer_id)
+ duplicate      shared.suppliers extra rows per supplier_id (declared PK: supplier_id)
+ duplicate   shared.warehouses extra rows per warehouse_id (declared PK: warehouse_id)
+    orphan                        sales.order_items.order_id not found in sales.orders
+    orphan                   sales.order_items.product_id not found in shared.products
+    orphan                      sales.orders.customer_id not found in shared.customers
+    orphan                                                  orders with no order lines
+     value                                                                quantity = 0
+     value                                                                quantity < 0
+     value                                                              unit_price = 0
+     value                                                              unit_price < 0
+     value                                                         discount_amount < 0
+     value                                     discount = gross line value (gross > 0)
+     value                                     discount > gross line value (gross > 0)
+      date    order_date stored as 'timestamp without time zone', not a date/timestamp
+      date                                                    order_date in the future
+      date                                                order_date before 2000-01-01
+    status                                 order_status not in lower-case trimmed form
+suspicious                        extra lines repeating the same order_id + product_id
+suspicious                                                  product selling_price <= 0
+suspicious                    unit_price over 3x or under 1/3 of current selling_price
+
+Duplicate-key impact on metrics
+
+--- Orders with a duplicated order_id: lines and revenue left out of ALL order-based metrics ---
+ duplicated_order_ids  order_lines_affected  net_revenue_left_out
+                    0                     0                   0.0
+
+--- Products with a duplicated product_id: lines and revenue left out of PRODUCT-level metrics (still in overall revenue) ---
+ duplicated_product_ids  order_lines_affected  net_revenue_left_out
+                      0                     0                   0.0
+
+--- Customers with a duplicated customer_id: orders whose segment is unknown (still in overall revenue) ---
+ duplicated_customer_ids  orders_affected
+                       0                0
+
+--- Duplicated order_item_id in sales.order_items: revenue in those rows MAY BE DOUBLE COUNTED (rows are kept in totals) ---
+ duplicated_item_ids  rows_involved  net_revenue_in_those_rows
+                   0              0                        0.0
+
+==============================================================================
+8. SALES DIMENSIONS AND TRENDS
+==============================================================================
+
+Channel source: sales.orders.channel
+
+--- By channel - COMPLETED orders only ---
+  channel  orders  orders_with_items  units_sold  gross_sales  total_discount  net_revenue  avg_order_value
+ Facebook   16875              16875       37570   55831790.0       3745146.5   52086643.5          3086.62
+Instagram   15420              15420       33981   50323410.0       3440479.0   46882931.0          3040.40
+   Google   14130              14130       31333   46209830.0       3143710.0   43066120.0          3047.85
+   TikTok    9684               9684       21479   31757640.0       2172530.5   29585109.5          3055.05
+   Direct    8361               8361       18653   27383040.0       1844044.0   25538996.0          3054.54
+    Email    5557               5557       12219   18289950.0       1265367.0   17024583.0          3063.63
+
+--- By channel - ALL statuses (not a valid-sales figure) ---
+  channel  orders  orders_with_items  units_sold  gross_sales  total_discount  net_revenue  avg_order_value
+ Facebook   18498              18498       41208   61169920.0       4110915.5   57059004.5          3084.60
+Instagram   16954              16954       37403   55360700.0       3784025.5   51576674.5          3042.15
+   Google   15538              15538       34424   50724200.0       3447827.5   47276372.5          3042.63
+   TikTok   10651              10651       23679   34987500.0       2389482.5   32598017.5          3060.56
+   Direct    9208               9208       20536   30196880.0       2031693.5   28165186.5          3058.77
+    Email    6091               6091       13404   20061130.0       1379585.5   18681544.5          3067.07
+
+Region source: sales.orders.region
+
+--- By region - COMPLETED orders only ---
+     region  orders  orders_with_items  units_sold  gross_sales  total_discount  net_revenue  avg_order_value
+      Cairo   25738              25738       57570   85312230.0       5804618.5   79507611.5          3089.11
+       Giza   15338              15338       33505   49615150.0       3364878.5   46250271.5          3015.40
+ Alexandria   12245              12245       27293   40227850.0       2696599.5   37531250.5          3065.03
+      Delta   10352              10352       22873   33895030.0       2313215.0   31581815.0          3050.79
+Upper Egypt    6354               6354       13994   20745400.0       1431965.5   19313434.5          3039.57
+
+--- By region - ALL statuses (not a valid-sales figure) ---
+     region  orders  orders_with_items  units_sold  gross_sales  total_discount  net_revenue  avg_order_value
+      Cairo   28292              28292       63284   93655080.0       6361702.5   87293377.5          3085.44
+       Giza   16860              16860       36913   54718910.0       3714567.5   51004342.5          3025.17
+ Alexandria   13465              13465       30049   44258050.0       2972864.0   41285186.0          3066.11
+      Delta   11327              11327       25055   37106160.0       2531550.0   34574610.0          3052.41
+Upper Egypt    6996               6996       15353   22762130.0       1562846.0   21199284.0          3030.20
+
+Weeks run Monday to Sunday. The period range is the first to last order date of ANY status, so a completed-only trend can start or end with empty periods.
+days_covered = days of the period inside that range. partial_period = yes marks a period cut by the range: compare its *_per_day columns, never its totals, with full periods.
+
+--- Monthly trend - COMPLETED orders only ---
+ period  orders  units_sold  gross_sales  total_discount  net_revenue  days_covered partial_period  orders_per_day  net_revenue_per_day
+2025-01    2524        5656    8445670.0        493618.0    7952052.0            31                          81.42            256517.81
+2025-02    2269        5067    7599740.0        463842.0    7135898.0            28                          81.04            254853.50
+2025-03    2454        5442    8244610.0        500301.0    7744309.0            31                          79.16            249816.42
+2025-04    2502        5537    8050080.0        500256.5    7549823.5            30                          83.40            251660.78
+2025-05    2632        5870    8706760.0        512041.5    8194718.5            31                          84.90            264345.76
+2025-06    2792        6185    9155890.0        541159.5    8614730.5            30                          93.07            287157.68
+2025-07    2845        6366    9475170.0        568245.5    8906924.5            31                          91.77            287320.15
+2025-08    2522        5516    8152720.0        476055.5    7676664.5            31                          81.35            247634.34
+2025-09    2549        5702    8394910.0        503789.5    7891120.5            30                          84.97            263037.35
+2025-10    2599        5752    8420130.0        519107.5    7901022.5            31                          83.84            254871.69
+2025-11    3620        7912   11564270.0       1494223.0   10070047.0            30                         120.67            335668.23
+2025-12    3269        7204   10775360.0        642151.0   10133209.0            31                         105.45            326877.71
+2026-01    3191        7219   10682650.0        640228.5   10042421.5            31                         102.94            323949.08
+2026-02    2766        5968    8873040.0        536578.5    8336461.5            28                          98.79            297730.77
+2026-03    3065        6728   10139580.0        600799.5    9538780.5            31                          98.87            307702.60
+2026-04    3036        6847   10240880.0        612421.0    9628459.0            30                         101.20            320948.63
+2026-05    3105        6900   10268620.0        620322.5    9648297.5            31                         100.16            311235.40
+2026-06    3441        7727   11295270.0        692322.5   10602947.5            30                         114.70            353431.58
+2026-07    3488        7690   11295320.0        678165.5   10617154.5            31                         112.52            342488.85
+2026-08    3127        6927    9973360.0        600807.5    9372552.5            31                         100.87            302340.40
+2026-09    2873        6461    9617100.0        583870.0    9033230.0            30                          95.77            301107.67
+2026-10    3130        6841   10130040.0        604201.5    9525838.5            31                         100.97            307285.11
+2026-11    4556        9998   14749320.0       1893603.0   12855717.0            30                         151.87            428523.90
+2026-12    1672        3720    5545170.0        333166.5    5212003.5            13            yes          128.62            400923.35
+
+--- Weekly trend - COMPLETED orders only ---
+               period  orders  units_sold  gross_sales  total_discount  net_revenue  days_covered partial_period  orders_per_day  net_revenue_per_day
+2024-12-30/2025-01-05     394         882    1303740.0         80211.5    1223528.5             5            yes           78.80            244705.70
+2025-01-06/2025-01-12     579        1331    1977800.0        112430.0    1865370.0             7                          82.71            266481.43
+2025-01-13/2025-01-19     575        1280    1922120.0        117679.0    1804441.0             7                          82.14            257777.29
+2025-01-20/2025-01-26     547        1217    1836050.0        100128.5    1735921.5             7                          78.14            247988.79
+2025-01-27/2025-02-02     579        1285    1918100.0        112242.5    1805857.5             7                          82.71            257979.64
+2025-02-03/2025-02-09     570        1255    1999020.0        121516.5    1877503.5             7                          81.43            268214.79
+2025-02-10/2025-02-16     549        1201    1707370.0        104061.5    1603308.5             7                          78.43            229044.07
+2025-02-17/2025-02-23     575        1292    1908950.0        113522.5    1795427.5             7                          82.14            256489.64
+2025-02-24/2025-03-02     577        1338    2025400.0        128096.5    1897303.5             7                          82.43            271043.36
+2025-03-03/2025-03-09     571        1301    1929260.0        116658.5    1812601.5             7                          81.57            258943.07
+2025-03-10/2025-03-16     559        1240    1897090.0        114473.0    1782617.0             7                          79.86            254659.57
+2025-03-17/2025-03-23     575        1240    1863420.0        111591.0    1751829.0             7                          82.14            250261.29
+2025-03-24/2025-03-30     518        1121    1719810.0        111900.5    1607909.5             7                          74.00            229701.36
+2025-03-31/2025-04-06     592        1342    1895700.0        117163.5    1778536.5             7                          84.57            254076.64
+2025-04-07/2025-04-13     577        1221    1876030.0        121287.0    1754743.0             7                          82.43            250677.57
+2025-04-14/2025-04-20     588        1337    1895240.0        113934.0    1781306.0             7                          84.00            254472.29
+2025-04-21/2025-04-27     573        1252    1825950.0        108885.5    1717064.5             7                          81.86            245294.93
+2025-04-28/2025-05-04     591        1320    1942670.0        122693.0    1819977.0             7                          84.43            259996.71
+2025-05-05/2025-05-11     569        1315    2012600.0        109840.0    1902760.0             7                          81.29            271822.86
+2025-05-12/2025-05-18     617        1356    1960290.0        115201.0    1845089.0             7                          88.14            263584.14
+2025-05-19/2025-05-25     590        1312    1960420.0        115646.5    1844773.5             7                          84.29            263539.07
+2025-05-26/2025-06-01     613        1340    1978730.0        119694.5    1859035.5             7                          87.57            265576.50
+2025-06-02/2025-06-08     623        1372    2044370.0        121125.5    1923244.5             7                          89.00            274749.21
+2025-06-09/2025-06-15     671        1533    2186430.0        121693.5    2064736.5             7                          95.86            294962.36
+2025-06-16/2025-06-22     667        1504    2253140.0        138393.0    2114747.0             7                          95.29            302106.71
+2025-06-23/2025-06-29     636        1378    2068360.0        125034.5    1943325.5             7                          90.86            277617.93
+2025-06-30/2025-07-06     682        1462    2183890.0        125605.5    2058284.5             7                          97.43            294040.64
+2025-07-07/2025-07-13     590        1398    2115310.0        135102.0    1980208.0             7                          84.29            282886.86
+2025-07-14/2025-07-20     652        1498    2186830.0        123053.0    2063777.0             7                          93.14            294825.29
+2025-07-21/2025-07-27     650        1407    2124230.0        129256.0    1994974.0             7                          92.86            284996.29
+2025-07-28/2025-08-03     628        1364    2033250.0        124050.0    1909200.0             7                          89.71            272742.86
+2025-08-04/2025-08-10     574        1235    1840440.0        114713.5    1725726.5             7                          82.00            246532.36
+2025-08-11/2025-08-17     563        1214    1794030.0        102135.0    1691895.0             7                          80.43            241699.29
+2025-08-18/2025-08-24     575        1250    1759370.0        100024.5    1659345.5             7                          82.14            237049.36
+2025-08-25/2025-08-31     551        1246    1885230.0        106477.0    1778753.0             7                          78.71            254107.57
+2025-09-01/2025-09-07     595        1355    2066070.0        120725.0    1945345.0             7                          85.00            277906.43
+2025-09-08/2025-09-14     598        1298    1897540.0        114887.0    1782653.0             7                          85.43            254664.71
+2025-09-15/2025-09-21     582        1348    1962890.0        119277.5    1843612.5             7                          83.14            263373.21
+2025-09-22/2025-09-28     624        1371    1964760.0        119194.0    1845566.0             7                          89.14            263652.29
+2025-09-29/2025-10-05     553        1258    1855650.0        113934.5    1741715.5             7                          79.00            248816.50
+2025-10-06/2025-10-12     582        1271    1814820.0        113089.5    1701730.5             7                          83.14            243104.36
+2025-10-13/2025-10-19     616        1409    2058860.0        121864.0    1936996.0             7                          88.00            276713.71
+2025-10-20/2025-10-26     533        1137    1712730.0        112241.5    1600488.5             7                          76.14            228641.21
+2025-10-27/2025-11-02     591        1310    1913410.0        114922.0    1798488.0             7                          84.43            256926.86
+2025-11-03/2025-11-09     548        1162    1723760.0        104067.0    1619693.0             7                          78.29            231384.71
+2025-11-10/2025-11-16     701        1547    2242950.0        226411.0    2016539.0             7                         100.14            288077.00
+2025-11-17/2025-11-23    1098        2362    3470230.0        549857.0    2920373.0             7                         156.86            417196.14
+2025-11-24/2025-11-30    1147        2538    3695640.0        586650.0    3108990.0             7                         163.86            444141.43
+2025-12-01/2025-12-07     734        1615    2443630.0        145061.5    2298568.5             7                         104.86            328366.93
+2025-12-08/2025-12-14     757        1678    2486140.0        143027.0    2343113.0             7                         108.14            334730.43
+2025-12-15/2025-12-21     734        1625    2439720.0        155512.0    2284208.0             7                         104.86            326315.43
+2025-12-22/2025-12-28     738        1606    2405620.0        138768.0    2266852.0             7                         105.43            323836.00
+2025-12-29/2026-01-04     729        1643    2416620.0        139862.0    2276758.0             7                         104.14            325251.14
+2026-01-05/2026-01-11     719        1559    2392360.0        134657.0    2257703.0             7                         102.71            322529.00
+2026-01-12/2026-01-18     709        1656    2530130.0        159235.5    2370894.5             7                         101.29            338699.21
+2026-01-19/2026-01-25     733        1675    2351390.0        146697.5    2204692.5             7                         104.71            314956.07
+2026-01-26/2026-02-01     689        1548    2266680.0        133962.5    2132717.5             7                          98.43            304673.93
+2026-02-02/2026-02-08     686        1442    2131850.0        129846.5    2002003.5             7                          98.00            286000.50
+2026-02-09/2026-02-15     716        1557    2371300.0        144374.5    2226925.5             7                         102.29            318132.21
+2026-02-16/2026-02-22     672        1421    2109450.0        129650.0    1979800.0             7                          96.00            282828.57
+2026-02-23/2026-03-01     686        1552    2258170.0        134863.0    2123307.0             7                          98.00            303329.57
+2026-03-02/2026-03-08     686        1470    2304560.0        141660.5    2162899.5             7                          98.00            308985.64
+2026-03-09/2026-03-15     722        1584    2349660.0        133676.5    2215983.5             7                         103.14            316569.07
+2026-03-16/2026-03-22     681        1492    2147060.0        123460.5    2023599.5             7                          97.29            289085.64
+2026-03-23/2026-03-29     706        1545    2318770.0        142375.5    2176394.5             7                         100.86            310913.50
+2026-03-30/2026-04-05     701        1576    2392340.0        138228.5    2254111.5             7                         100.14            322015.93
+2026-04-06/2026-04-12     711        1567    2365310.0        134691.5    2230618.5             7                         101.57            318659.79
+2026-04-13/2026-04-19     725        1655    2499840.0        152395.5    2347444.5             7                         103.57            335349.21
+2026-04-20/2026-04-26     694        1577    2374990.0        145681.5    2229308.5             7                          99.14            318472.64
+2026-04-27/2026-05-03     726        1657    2448560.0        153720.0    2294840.0             7                         103.71            327834.29
+2026-05-04/2026-05-10     645        1443    2125410.0        133574.5    1991835.5             7                          92.14            284547.93
+2026-05-11/2026-05-17     699        1540    2288250.0        137935.5    2150314.5             7                          99.86            307187.79
+2026-05-18/2026-05-24     710        1579    2314690.0        132316.5    2182373.5             7                         101.43            311767.64
+2026-05-25/2026-05-31     724        1604    2447630.0        147267.5    2300362.5             7                         103.43            328623.21
+2026-06-01/2026-06-07     825        1902    2684560.0        163649.5    2520910.5             7                         117.86            360130.07
+2026-06-08/2026-06-14     815        1798    2640550.0        154740.5    2485809.5             7                         116.43            355115.64
+2026-06-15/2026-06-21     762        1691    2507870.0        158997.0    2348873.0             7                         108.86            335553.29
+2026-06-22/2026-06-28     806        1829    2674880.0        165578.5    2509301.5             7                         115.14            358471.64
+2026-06-29/2026-07-05     806        1764    2685820.0        157331.5    2528488.5             7                         115.14            361212.64
+2026-07-06/2026-07-12     784        1744    2524960.0        152658.5    2372301.5             7                         112.00            338900.21
+2026-07-13/2026-07-19     796        1767    2648880.0        159586.5    2489293.5             7                         113.71            355613.36
+2026-07-20/2026-07-26     752        1658    2459670.0        149525.5    2310144.5             7                         107.43            330020.64
+2026-07-27/2026-08-02     785        1697    2380750.0        142543.0    2238207.0             7                         112.14            319743.86
+2026-08-03/2026-08-09     718        1556    2206850.0        143136.5    2063713.5             7                         102.57            294816.21
+2026-08-10/2026-08-16     664        1463    2129000.0        125534.5    2003465.5             7                          94.86            286209.36
+2026-08-17/2026-08-23     739        1622    2341110.0        133582.0    2207528.0             7                         105.57            315361.14
+2026-08-24/2026-08-30     699        1628    2358060.0        143720.5    2214339.5             7                          99.86            316334.21
+2026-08-31/2026-09-06     665        1467    2187040.0        133679.0    2053361.0             7                          95.00            293337.29
+2026-09-07/2026-09-13     674        1554    2313990.0        145088.5    2168901.5             7                          96.29            309843.07
+2026-09-14/2026-09-20     695        1554    2325580.0        134460.5    2191119.5             7                          99.29            313017.07
+2026-09-21/2026-09-27     671        1512    2227920.0        138234.0    2089686.0             7                          95.86            298526.57
+2026-09-28/2026-10-04     665        1444    2154520.0        128281.5    2026238.5             7                          95.00            289462.64
+2026-10-05/2026-10-11     718        1563    2299100.0        131791.0    2167309.0             7                         102.57            309615.57
+2026-10-12/2026-10-18     703        1548    2277400.0        135150.0    2142250.0             7                         100.43            306035.71
+2026-10-19/2026-10-25     696        1571    2268230.0        137083.0    2131147.0             7                          99.43            304449.57
+2026-10-26/2026-11-01     714        1541    2325110.0        144045.5    2181064.5             7                         102.00            311580.64
+2026-11-02/2026-11-08     705        1576    2238820.0        140578.0    2098242.0             7                         100.71            299748.86
+2026-11-09/2026-11-15     789        1726    2639190.0        215111.0    2424079.0             7                         112.71            346297.00
+2026-11-16/2026-11-22    1389        3027    4499490.0        719545.0    3779945.0             7                         198.43            539992.14
+2026-11-23/2026-11-29    1392        3001    4410790.0        695035.5    3715754.5             7                         198.86            530822.07
+2026-11-30/2026-12-06     948        2134    3134230.0        256336.0    2877894.0             7                         135.43            411127.71
+2026-12-07/2026-12-13     912        2027    3061210.0        181134.0    2880076.0             7                         130.29            411439.43
+
+--- Monthly trend - ALL statuses (not a valid-sales figure) ---
+ period  orders  units_sold  gross_sales  total_discount  net_revenue  days_covered partial_period  orders_per_day  net_revenue_per_day
+2025-01    2766        6156    9162330.0        535160.0    8627170.0            31                          89.23            278295.81
+2025-02    2488        5574    8339370.0        510131.0    7829239.0            28                          88.86            279615.68
+2025-03    2679        5993    9078150.0        551232.0    8526918.0            31                          86.42            275061.87
+2025-04    2744        6112    8904140.0        559526.5    8344613.5            30                          91.47            278153.78
+2025-05    2868        6379    9444800.0        556207.0    8888593.0            31                          92.52            286728.81
+2025-06    3073        6826   10083460.0        593081.5    9490378.5            30                         102.43            316345.95
+2025-07    3155        7059   10424510.0        627674.0    9796836.0            31                         101.77            316026.97
+2025-08    2749        6038    8893910.0        521540.0    8372370.0            31                          88.68            270076.45
+2025-09    2795        6244    9203310.0        553755.0    8649555.0            30                          93.17            288318.50
+2025-10    2844        6303    9204790.0        565195.0    8639595.0            31                          91.74            278696.61
+2025-11    3979        8666   12666650.0       1641148.0   11025502.0            30                         132.63            367516.73
+2025-12    3571        7867   11761270.0        696634.0   11064636.0            31                         115.19            356923.74
+2026-01    3506        7937   11732150.0        701273.0   11030877.0            31                         113.10            355834.74
+2026-02    3048        6614    9827350.0        590551.5    9236798.5            28                         108.86            329885.66
+2026-03    3375        7411   11177990.0        669181.0   10508809.0            31                         108.87            338993.84
+2026-04    3333        7555   11310250.0        672298.0   10637952.0            30                         111.10            354598.40
+2026-05    3408        7569   11326960.0        684216.0   10642744.0            31                         109.94            343314.32
+2026-06    3775        8456   12353310.0        757970.5   11595339.5            30                         125.83            386511.32
+2026-07    3823        8396   12289060.0        735038.5   11554021.5            31                         123.32            372710.37
+2026-08    3460        7680   11148780.0        670909.5   10477870.5            31                         111.61            337995.82
+2026-09    3176        7106   10580740.0        639963.0    9940777.0            30                         105.87            331359.23
+2026-10    3460        7585   11255720.0        672153.0   10583567.0            31                         111.61            341405.39
+2026-11    5016       11010   16189800.0       2068505.0   14121295.0            30                         167.20            470709.83
+2026-12    1849        4118    6141530.0        370187.0    5771343.0            13            yes          142.23            443949.46
+
+--- Weekly trend - ALL statuses (not a valid-sales figure) ---
+               period  orders  units_sold  gross_sales  total_discount  net_revenue  days_covered partial_period  orders_per_day  net_revenue_per_day
+2024-12-30/2025-01-05     434         956    1404670.0         86192.0    1318478.0             5            yes           86.80            263695.60
+2025-01-06/2025-01-12     633        1442    2141580.0        123933.5    2017646.5             7                          90.43            288235.21
+2025-01-13/2025-01-19     627        1413    2095850.0        127193.5    1968656.5             7                          89.57            281236.64
+2025-01-20/2025-01-26     603        1326    2020220.0        109180.0    1911040.0             7                          86.14            273005.71
+2025-01-27/2025-02-02     635        1399    2056240.0        121409.5    1934830.5             7                          90.71            276404.36
+2025-02-03/2025-02-09     625        1379    2186540.0        132284.5    2054255.5             7                          89.29            293465.07
+2025-02-10/2025-02-16     605        1335    1919660.0        117377.0    1802283.0             7                          86.43            257469.00
+2025-02-17/2025-02-23     624        1399    2059740.0        123016.5    1936723.5             7                          89.14            276674.79
+2025-02-24/2025-03-02     632        1464    2205020.0        139100.0    2065920.0             7                          90.29            295131.43
+2025-03-03/2025-03-09     633        1454    2184190.0        133319.0    2050871.0             7                          90.43            292981.57
+2025-03-10/2025-03-16     608        1360    2070100.0        124262.5    1945837.5             7                          86.86            277976.79
+2025-03-17/2025-03-23     628        1372    2072680.0        124874.5    1947805.5             7                          89.71            278257.93
+2025-03-24/2025-03-30     564        1235    1869830.0        119734.0    1750096.0             7                          80.57            250013.71
+2025-03-31/2025-04-06     657        1505    2147900.0        136668.5    2011231.5             7                          93.86            287318.79
+2025-04-07/2025-04-13     638        1387    2128630.0        139441.5    1989188.5             7                          91.14            284169.79
+2025-04-14/2025-04-20     637        1447    2051820.0        125487.5    1926332.5             7                          91.00            275190.36
+2025-04-21/2025-04-27     623        1355    1967220.0        116455.5    1850764.5             7                          89.00            264394.93
+2025-04-28/2025-05-04     639        1423    2090450.0        131841.5    1958608.5             7                          91.29            279801.21
+2025-05-05/2025-05-11     609        1409    2173970.0        119199.0    2054771.0             7                          87.00            293538.71
+2025-05-12/2025-05-18     674        1449    2093820.0        122126.5    1971693.5             7                          96.29            281670.50
+2025-05-19/2025-05-25     654        1450    2144090.0        126108.5    2017981.5             7                          93.43            288283.07
+2025-05-26/2025-06-01     667        1476    2170300.0        133006.0    2037294.0             7                          95.29            291042.00
+2025-06-02/2025-06-08     683        1515    2223080.0        131713.0    2091367.0             7                          97.57            298766.71
+2025-06-09/2025-06-15     739        1683    2414070.0        132297.5    2281772.5             7                         105.57            325967.50
+2025-06-16/2025-06-22     734        1647    2455750.0        150906.5    2304843.5             7                         104.86            329263.36
+2025-06-23/2025-06-29     707        1550    2326340.0        138403.5    2187936.5             7                         101.00            312562.36
+2025-06-30/2025-07-06     755        1629    2424220.0        142261.0    2281959.0             7                         107.86            325994.14
+2025-07-07/2025-07-13     655        1515    2298220.0        146055.5    2152164.5             7                          93.57            307452.07
+2025-07-14/2025-07-20     728        1677    2413010.0        137567.0    2275443.0             7                         104.00            325063.29
+2025-07-21/2025-07-27     713        1566    2335380.0        140905.0    2194475.0             7                         101.86            313496.43
+2025-07-28/2025-08-03     694        1522    2248730.0        137704.5    2111025.5             7                          99.14            301575.07
+2025-08-04/2025-08-10     619        1336    1995090.0        125871.5    1869218.5             7                          88.43            267031.21
+2025-08-11/2025-08-17     614        1331    1961180.0        112487.5    1848692.5             7                          87.71            264098.93
+2025-08-18/2025-08-24     630        1372    1932110.0        109975.5    1822134.5             7                          90.00            260304.93
+2025-08-25/2025-08-31     602        1359    2048970.0        116193.0    1932777.0             7                          86.00            276111.00
+2025-09-01/2025-09-07     649        1473    2231360.0        130374.5    2100985.5             7                          92.71            300140.79
+2025-09-08/2025-09-14     654        1418    2086860.0        127470.5    1959389.5             7                          93.43            279912.79
+2025-09-15/2025-09-21     653        1502    2196070.0        131723.0    2064347.0             7                          93.29            294906.71
+2025-09-22/2025-09-28     673        1486    2133580.0        130755.0    2002825.0             7                          96.14            286117.86
+2025-09-29/2025-10-05     602        1354    1985490.0        121857.0    1863633.0             7                          86.00            266233.29
+2025-10-06/2025-10-12     630        1381    1973100.0        120284.5    1852815.5             7                          90.00            264687.93
+2025-10-13/2025-10-19     674        1557    2292270.0        137244.5    2155025.5             7                          96.29            307860.79
+2025-10-20/2025-10-26     594        1267    1887560.0        123080.0    1764480.0             7                          84.86            252068.57
+2025-10-27/2025-11-02     652        1443    2107180.0        126781.0    1980399.0             7                          93.14            282914.14
+2025-11-03/2025-11-09     602        1279    1887830.0        112730.0    1775100.0             7                          86.00            253585.71
+2025-11-10/2025-11-16     758        1668    2396600.0        241818.5    2154781.5             7                         108.29            307825.93
+2025-11-17/2025-11-23    1215        2599    3828790.0        606641.5    3222148.5             7                         173.57            460306.93
+2025-11-24/2025-11-30    1262        2786    4068060.0        649338.0    3418722.0             7                         180.29            488388.86
+2025-12-01/2025-12-07     801        1755    2650700.0        155461.0    2495239.0             7                         114.43            356462.71
+2025-12-08/2025-12-14     823        1809    2678140.0        153417.0    2524723.0             7                         117.57            360674.71
+2025-12-15/2025-12-21     802        1785    2665570.0        169080.5    2496489.5             7                         114.57            356641.36
+2025-12-22/2025-12-28     804        1762    2655450.0        153909.5    2501540.5             7                         114.86            357362.93
+2025-12-29/2026-01-04     799        1793    2658020.0        149506.5    2508513.5             7                         114.14            358359.07
+2026-01-05/2026-01-11     785        1724    2623350.0        150328.0    2473022.0             7                         112.14            353288.86
+2026-01-12/2026-01-18     784        1805    2723230.0        170748.5    2552481.5             7                         112.00            364640.21
+2026-01-19/2026-01-25     814        1871    2659430.0        163742.5    2495687.5             7                         116.29            356526.79
+2026-01-26/2026-02-01     752        1695    2476650.0        146243.5    2330406.5             7                         107.43            332915.21
+2026-02-02/2026-02-08     760        1602    2376520.0        141789.5    2234730.5             7                         108.57            319247.21
+2026-02-09/2026-02-15     778        1710    2591670.0        158411.5    2433258.5             7                         111.14            347608.36
+2026-02-16/2026-02-22     742        1584    2337380.0        141020.5    2196359.5             7                         106.00            313765.64
+2026-02-23/2026-03-01     769        1731    2530200.0        153562.0    2376638.0             7                         109.86            339519.71
+2026-03-02/2026-03-08     760        1636    2550730.0        156820.0    2393910.0             7                         108.57            341987.14
+2026-03-09/2026-03-15     779        1709    2549450.0        146694.5    2402755.5             7                         111.29            343250.79
+2026-03-16/2026-03-22     747        1651    2395300.0        139031.5    2256268.5             7                         106.71            322324.07
+2026-03-23/2026-03-29     787        1718    2569640.0        159860.5    2409779.5             7                         112.43            344254.21
+2026-03-30/2026-04-05     772        1748    2678300.0        155598.5    2522701.5             7                         110.29            360385.93
+2026-04-06/2026-04-12     794        1745    2621790.0        148684.5    2473105.5             7                         113.43            353300.79
+2026-04-13/2026-04-19     783        1794    2697010.0        164376.5    2532633.5             7                         111.86            361804.79
+2026-04-20/2026-04-26     757        1715    2581890.0        157244.5    2424645.5             7                         108.14            346377.93
+2026-04-27/2026-05-03     798        1853    2736300.0        170106.5    2566193.5             7                         114.00            366599.07
+2026-05-04/2026-05-10     702        1590    2365010.0        150277.5    2214732.5             7                         100.29            316390.36
+2026-05-11/2026-05-17     763        1666    2485090.0        149112.5    2335977.5             7                         109.00            333711.07
+2026-05-18/2026-05-24     790        1741    2574540.0        149585.0    2424955.0             7                         112.86            346422.14
+2026-05-25/2026-05-31     796        1761    2704610.0        159541.0    2545069.0             7                         113.71            363581.29
+2026-06-01/2026-06-07     901        2055    2907980.0        176117.0    2731863.0             7                         128.71            390266.14
+2026-06-08/2026-06-14     892        1960    2903690.0        172414.0    2731276.0             7                         127.43            390182.29
+2026-06-15/2026-06-21     858        1896    2800270.0        177664.0    2622606.0             7                         122.57            374658.00
+2026-06-22/2026-06-28     870        1986    2896950.0        179594.0    2717356.0             7                         124.29            388193.71
+2026-06-29/2026-07-05     870        1916    2864500.0        165877.0    2698623.0             7                         124.29            385517.57
+2026-07-06/2026-07-12     868        1926    2779460.0        169837.0    2609623.0             7                         124.00            372803.29
+2026-07-13/2026-07-19     873        1924    2868530.0        171432.5    2697097.5             7                         124.71            385299.64
+2026-07-20/2026-07-26     828        1798    2656970.0        158964.0    2498006.0             7                         118.29            356858.00
+2026-07-27/2026-08-02     863        1872    2662230.0        161000.5    2501229.5             7                         123.29            357318.50
+2026-08-03/2026-08-09     779        1689    2444300.0        160183.0    2284117.0             7                         111.29            326302.43
+2026-08-10/2026-08-16     747        1655    2410170.0        141195.5    2268974.5             7                         106.71            324139.21
+2026-08-17/2026-08-23     822        1826    2640680.0        151069.0    2489611.0             7                         117.43            355658.71
+2026-08-24/2026-08-30     769        1775    2582910.0        154774.5    2428135.5             7                         109.86            346876.50
+2026-08-31/2026-09-06     748        1646    2480100.0        151704.0    2328396.0             7                         106.86            332628.00
+2026-09-07/2026-09-13     745        1718    2545850.0        155446.0    2390404.0             7                         106.43            341486.29
+2026-09-14/2026-09-20     762        1700    2531020.0        145509.0    2385511.0             7                         108.86            340787.29
+2026-09-21/2026-09-27     735        1624    2400440.0        152039.0    2248401.0             7                         105.00            321200.14
+2026-09-28/2026-10-04     737        1595    2393050.0        141960.5    2251089.5             7                         105.29            321584.21
+2026-10-05/2026-10-11     790        1736    2565160.0        148152.0    2417008.0             7                         112.86            345286.86
+2026-10-12/2026-10-18     784        1724    2528820.0        150243.5    2378576.5             7                         112.00            339796.64
+2026-10-19/2026-10-25     770        1746    2516250.0        150122.5    2366127.5             7                         110.00            338018.21
+2026-10-26/2026-11-01     785        1699    2584670.0        162122.5    2422547.5             7                         112.14            346078.21
+2026-11-02/2026-11-08     794        1788    2520680.0        157416.0    2363264.0             7                         113.43            337609.14
+2026-11-09/2026-11-15     881        1931    2955950.0        238223.5    2717726.5             7                         125.86            388246.64
+2026-11-16/2026-11-22    1505        3271    4851950.0        777527.0    4074423.0             7                         215.00            582060.43
+2026-11-23/2026-11-29    1530        3297    4817800.0        760051.5    4057748.5             7                         218.57            579678.36
+2026-11-30/2026-12-06    1044        2355    3442530.0        281909.0    3160621.0             7                         149.14            451517.29
+2026-12-07/2026-12-13    1009        2243    3406030.0        202178.5    3203851.5             7                         144.14            457693.07
+
+==============================================================================
+9. SALES CAPABILITY READINESS (based on COMPLETED orders)
+==============================================================================
+
+All thresholds below are HEURISTIC SCREENING RULES chosen for this assessment. They are
+not validated and not guarantees. Enough history does NOT mean forecasts or seasonal
+patterns will be accurate: proper time-based backtesting (rolling-origin evaluation
+against naive and seasonal-naive baselines) is still required before relying on
+capability 7 or 8.
+A capability with a relevant quality finding is capped at Partially Ready.
+
+Customer linkage metric (completed orders):
+  linked_pct = completed orders whose customer_id is NOT NULL and matches exactly ONE row
+               in shared.customers / all completed orders * 100
+  Orders with a NULL customer_id, an unknown customer_id, or a customer_id that appears
+  more than once in shared.customers are NOT linked. Repeat buyers are linked customers
+  with 2 or more completed orders (section 6 differs: it counts any non-NULL customer_id).
+
+--- Completed orders by customer link ---
+ completed_orders  null_customer_id  linked  duplicate_customer_key  customer_not_found
+            70027                 0   70027                       0                   0
+
+1. Sales Performance Analysis: READY
+  Required data:           completed orders, lines, quantity, price, discount
+  Available data:          70027 completed dated orders; completed sales 2025-01-01 to 2026-12-13; 23 complete months (0 with no sales); sales on 100.0% of days; channel available; region available
+  Missing data:            returns/refunds, sales targets (not in the profiled tables)
+  Data quality risks:      none found by these checks
+  Additional requirements: agree which statuses count as a sale
+
+2. Revenue Trends Analysis: READY
+  Required data:           dated revenue; at least 12 complete months (3 for partial)
+  Available data:          completed sales 2025-01-01 to 2026-12-13; 23 complete months (0 with no sales); sales on 100.0% of days
+  Missing data:            refund dates and amounts
+  Data quality risks:      none found by these checks
+  Additional requirements: exclude partial months from comparisons
+
+3. Product Performance Analysis: READY
+  Required data:           order lines linked to products; price; category
+  Available data:          38 products with completed sales
+  Missing data:            historical product cost is not in the profiled tables (needed for margin)
+  Data quality risks:      none found by these checks
+  Additional requirements: use unit_price for history, not the current selling_price
+
+4. Best & Low-Selling Products: READY
+  Required data:           units and revenue per product; catalogue including unsold products
+  Available data:          38 products with completed sales
+  Missing data:            product launch dates and stock availability
+  Data quality risks:      none found by these checks
+  Additional requirements: new or out-of-stock products should not be read as low demand
+
+5. Sales Growth Analysis: READY
+  Required data:           13 complete months for year-over-year (2 for month-over-month)
+  Available data:          completed sales 2025-01-01 to 2026-12-13; 23 complete months (0 with no sales); sales on 100.0% of days
+  Missing data:            earlier history if fewer than 13 months
+  Data quality risks:      none found by these checks
+  Additional requirements: define the growth periods and how to treat a zero base
+
+6. Customer Purchase Analysis: READY
+  Required data:           completed orders linked to a customer (heuristic: 95% or more); repeat buyers
+  Available data:          100.0% of completed orders linked (see linkage table); 5000 of 5000 linked buyers bought 2+ times
+  Missing data:            none for basic analysis
+  Data quality risks:      none found by these checks
+  Additional requirements: report aggregates only; keep personal fields out of agent outputs
+
+7. Demand Forecasting per Product: PARTIALLY READY (HEURISTIC SCREEN ONLY)
+  Required data:           heuristic screen: 104+ complete Monday-Sunday weeks overall; 80% of sold products with 52+ weeks since first sale and sales in 50%+ of those weeks
+  Available data:          101 complete Mon-Sun weeks; 38 of 38 products meet the product rule; 38 have 26+ weeks and 13+ selling weeks; median selling-week share 100.0%
+  Missing data:            stock-outs, promotions and holiday calendar are not in the profiled tables
+  Data quality risks:      none found by these checks
+  Additional requirements: time-based backtest against simple baselines; sales during stock-outs understate demand
+  Backtesting:             REQUIRED. This result looks at history length and data quality only; it says nothing about forecast accuracy.
+
+8. Sales Trend & Seasonality Analysis: PARTIALLY READY (HEURISTIC SCREEN ONLY)
+  Required data:           heuristic screen: 24+ complete months with no empty month (12 allows only a first look)
+  Available data:          completed sales 2025-01-01 to 2026-12-13; 23 complete months (0 with no sales); sales on 100.0% of days
+  Missing data:            holiday/promotion calendar
+  Data quality risks:      none found by these checks
+  Additional requirements: confirm whether the data is synthetic (the README describes a synthetic generator); generated patterns do not show real seasonality; backtest any seasonal model
+  Backtesting:             REQUIRED. This result looks at history length and data quality only; it says nothing about forecast accuracy.
+
+--- Summary ---
+                           capability                                  status
+        1. Sales Performance Analysis                                   Ready
+           2. Revenue Trends Analysis                                   Ready
+      3. Product Performance Analysis                                   Ready
+       4. Best & Low-Selling Products                                   Ready
+             5. Sales Growth Analysis                                   Ready
+        6. Customer Purchase Analysis                                   Ready
+    7. Demand Forecasting per Product Partially Ready (heuristic screen only)
+8. Sales Trend & Seasonality Analysis Partially Ready (heuristic screen only)

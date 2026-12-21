@@ -28,3 +28,6 @@ env/
 
 # Jupyter checkpoints
 .ipynb_checkpoints/
+
+# Personal audit backup
+Sales_Data_Audit_Backup.txt
