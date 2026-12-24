@@ -273,3 +273,47 @@ def test_available_agents_rejects_unimplemented_agent_capability(
             business_request,
             available_agents={"MarketingAgent", "FinanceAgent"},
         )
+
+
+def test_planner_prompt_includes_dag_safe_consolidation_rule(business_request):
+    tasks = [create_task("task_1", "profit_margin_calculation")]
+    llm = create_mock_llm(tasks)
+
+    create_execution_plan(
+        llm,
+        business_request,
+        available_agents={"MarketingAgent", "FinanceAgent"},
+    )
+
+    prompt = llm.with_structured_output.return_value.invoke.call_args.args[0]
+    assert "SAME dependency level" in prompt
+    assert "cross-department dependency" in prompt
+
+
+def test_cross_department_chain_revisiting_same_agent_is_accepted(
+    business_request,
+):
+    tasks = [
+        create_task("T1", "revenue_analysis"),
+        create_task(
+            "T2",
+            "marketing_budget_recommendations",
+            dependencies=["T1"],
+        ),
+        create_task(
+            "T3",
+            "financial_feasibility_assessment",
+            dependencies=["T2"],
+        ),
+    ]
+    llm = create_mock_llm(tasks)
+
+    result = create_execution_plan(
+        llm,
+        business_request,
+        available_agents={"MarketingAgent", "FinanceAgent"},
+    )
+
+    assert [t.task_id for t in result] == ["T1", "T2", "T3"]
+    assert result[1].dependencies == ["T1"]
+    assert result[2].dependencies == ["T2"]

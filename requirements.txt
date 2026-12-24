@@ -9,6 +9,7 @@ groq
 langchain-core
 langchain-groq
 langchain-openai
+langchain-google-genai
 langgraph
 qdrant-client
 sentence-transformers

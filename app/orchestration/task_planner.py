@@ -185,6 +185,16 @@ Instructions:
     available in the provided registry, return an empty
     tasks list ([]).
 
+19. Consolidate overlapping analyses for the SAME department
+    when they sit at the SAME dependency level (for example,
+    do not split a general profitability request into separate
+    revenue_analysis, cost_analysis, and profit_margin_calculation
+    tasks when one capability covers the request). However,
+    keep separate tasks for the same department whenever a
+    cross-department dependency sits between them (e.g.,
+    Finance T1 -> Marketing T2 -> Finance T3) or when genuinely
+    distinct, non-overlapping capabilities are required.
+
 Return a structured TaskPlan.
 """
 
