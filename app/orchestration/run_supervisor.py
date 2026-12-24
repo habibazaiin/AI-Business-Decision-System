@@ -1,91 +1,61 @@
-import logging
-import uuid
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from app.contracts.workflow_state import BusinessState
-
 from app.orchestration.agent_executor_registry import get_implemented_agents
-from app.orchestration.request_understanding import understand_request
-from app.orchestration.task_planner import create_execution_plan
-from app.orchestration.router import route_tasks
 from app.orchestration.execution_coordinator import execute_tasks
 from app.orchestration.post_execution_processor import (
     process_post_execution,
 )
+from app.orchestration.request_understanding import understand_request
 from app.orchestration.response_aggregator import (
     aggregate_final_response,
 )
-
-logger = logging.getLogger(__name__)
-
-DEPARTMENT_TO_AGENT = {
-    "Sales": "SalesAgent",
-    "SalesAgent": "SalesAgent",
-    "Marketing": "MarketingAgent",
-    "MarketingAgent": "MarketingAgent",
-    "Finance": "FinanceAgent",
-    "FinanceAgent": "FinanceAgent",
-    "Inventory": "InventoryAgent",
-    "InventoryAgent": "InventoryAgent",
-}
+from app.orchestration.router import route_tasks
+from app.orchestration.supervisor_graph import (
+    build_initial_state,
+    build_supervisor_graph,
+    get_supervisor_mermaid,
+)
+from app.orchestration.task_planner import create_execution_plan
 
 
-def _add_error(state: BusinessState, stage: str, error: Exception):
-    """
-    Safely record an unexpected workflow-level error.
-    """
+def _prepare_graph_and_config(
+    llm,
+    user_query: str,
+    max_workers: int = 4,
+    prediction_component: Callable | None = None,
+    optimization_engine: Callable | None = None,
+    memory_resolver: Any | None = None,
+    memory_manager: Any | None = None,
+    checkpointer: Any | None = None,
+    thread_id: str | None = None,
+):
+    initial_state = build_initial_state(user_query)
 
-    state.setdefault("errors", [])
-
-    state["errors"].append(
-        f"{stage} error: {str(error)}"
+    graph = build_supervisor_graph(
+        llm=llm,
+        max_workers=max_workers,
+        prediction_component=prediction_component,
+        optimization_engine=optimization_engine,
+        memory_resolver=memory_resolver,
+        memory_manager=memory_manager,
+        checkpointer=checkpointer,
+        implemented_agents=get_implemented_agents(),
+        understand_fn=understand_request,
+        plan_fn=create_execution_plan,
+        route_fn=route_tasks,
+        execute_fn=execute_tasks,
+        post_execution_fn=process_post_execution,
+        aggregate_fn=aggregate_final_response,
     )
 
+    config = (
+        {"configurable": {"thread_id": thread_id or initial_state["request_id"]}}
+        if checkpointer is not None
+        else None
+    )
 
-def _record_unimplemented_agents(
-    state: BusinessState,
-    request,
-    implemented_agents: set[str],
-):
-    """
-    Track any requested departments whose agents are not yet implemented.
-    """
-
-    departments = getattr(request, "departments", []) or []
-    pending = state.setdefault("pending_components", [])
-
-    for department in departments:
-        agent_name = DEPARTMENT_TO_AGENT.get(department, department)
-        if agent_name not in implemented_agents and agent_name not in pending:
-            pending.append(agent_name)
-
-
-def _finalize_state(state: BusinessState) -> None:
-    """Populate final_response_data and final_response on the workflow state."""
-
-    try:
-        final_response = aggregate_final_response(state)
-
-        state["final_response_data"] = (
-            final_response.model_dump(mode="json")
-        )
-
-        state["final_response"] = (
-            final_response.executive_summary or final_response.overview
-        )
-
-        logger.info(
-            "Supervisor completed | request_id=%s | status=%s",
-            state.get("request_id"),
-            final_response.workflow_status,
-        )
-
-    except Exception as error:
-        _add_error(
-            state,
-            "Final response aggregation",
-            error,
-        )
+    return graph, initial_state, config
 
 
 def run_supervisor(
@@ -96,225 +66,71 @@ def run_supervisor(
     optimization_engine: Callable | None = None,
     memory_resolver: Any | None = None,
     memory_manager: Any | None = None,
+    checkpointer: Any | None = None,
+    thread_id: str | None = None,
 ) -> BusinessState:
-
-    # ----------------------------------
-    # 1. Initialize workflow state
-    # ----------------------------------
-
-    request_id = str(uuid.uuid4())
-    implemented_agents = get_implemented_agents()
-
-    logger.info(
-        "Supervisor started | request_id=%s | implemented_agents=%s",
-        request_id,
-        sorted(implemented_agents),
+    """Execute the full Supervisor workflow via LangGraph and return final state."""
+    graph, initial_state, config = _prepare_graph_and_config(
+        llm=llm,
+        user_query=user_query,
+        max_workers=max_workers,
+        prediction_component=prediction_component,
+        optimization_engine=optimization_engine,
+        memory_resolver=memory_resolver,
+        memory_manager=memory_manager,
+        checkpointer=checkpointer,
+        thread_id=thread_id,
     )
 
-    state: BusinessState = {
-        "user_query": user_query,
-        "request_id": request_id,
-        "memory_context": {},
-        "agent_results": {},
-        "prediction_results": {},
-        "optimization_results": {},
-        "scenarios": [],
-        "pending_components": [],
-        "errors": [],
-    }
+    if config is not None:
+        return graph.invoke(initial_state, config=config)
 
-    # ----------------------------------
-    # 2. Resolve historical memory context
-    # ----------------------------------
+    return graph.invoke(initial_state)
 
-    if memory_resolver is not None:
-        try:
-            resolved_memory = memory_resolver.resolve(user_query)
-            state["memory_context"] = (
-                resolved_memory.model_dump(mode="json")
-                if hasattr(resolved_memory, "model_dump")
-                else dict(resolved_memory)
-            )
-            logger.info(
-                "Memory resolved | request_id=%s | status=%s",
-                request_id,
-                state["memory_context"].get("resolution_status"),
-            )
-        except Exception as error:
-            _add_error(
-                state,
-                "Memory resolution",
-                error,
-            )
 
-    # ----------------------------------
-    # 3. Understand user request
-    # ----------------------------------
+def stream_supervisor(
+    llm,
+    user_query: str,
+    max_workers: int = 4,
+    prediction_component: Callable | None = None,
+    optimization_engine: Callable | None = None,
+    memory_resolver: Any | None = None,
+    memory_manager: Any | None = None,
+    checkpointer: Any | None = None,
+    thread_id: str | None = None,
+) -> Iterator[tuple[str, dict[str, Any], BusinessState]]:
+    """
+    Stream each completed LangGraph node update.
 
-    try:
-        memory_context = state.get("memory_context", {})
-        if (
-            isinstance(memory_context, dict)
-            and memory_context.get("resolution_status") == "resolved"
-        ):
-            request = understand_request(
-                llm=llm,
-                user_query=user_query,
-                memory_context=memory_context,
-            )
-        else:
-            request = understand_request(
-                llm=llm,
-                user_query=user_query,
-            )
+    Yields tuples of (node_name, node_update, merged_state).
+    """
+    graph, initial_state, config = _prepare_graph_and_config(
+        llm=llm,
+        user_query=user_query,
+        max_workers=max_workers,
+        prediction_component=prediction_component,
+        optimization_engine=optimization_engine,
+        memory_resolver=memory_resolver,
+        memory_manager=memory_manager,
+        checkpointer=checkpointer,
+        thread_id=thread_id,
+    )
 
-        state["request"] = request.model_dump()
-        _record_unimplemented_agents(
-            state=state,
-            request=request,
-            implemented_agents=implemented_agents,
-        )
+    current_state: BusinessState = dict(initial_state)
 
-    except Exception as error:
-        _add_error(
-            state,
-            "Request understanding",
-            error,
-        )
-        _finalize_state(state)
-        return state
+    stream_kwargs: dict[str, Any] = {"stream_mode": "updates"}
+    if config is not None:
+        stream_kwargs["config"] = config
 
-    # ----------------------------------
-    # 4. Create execution plan
-    # ----------------------------------
+    for event in graph.stream(initial_state, **stream_kwargs):
+        for node_name, node_update in event.items():
+            update_dict = node_update if isinstance(node_update, dict) else {}
+            current_state = {**current_state, **update_dict}
+            yield node_name, update_dict, current_state
 
-    try:
-        tasks = create_execution_plan(
-            llm=llm,
-            request=request,
-            available_agents=implemented_agents,
-        )
 
-        state["execution_plan"] = [
-            task.model_dump()
-            for task in tasks
-        ]
-
-        logger.info(
-            "Task plan created | request_id=%s | tasks=%d",
-            request_id,
-            len(tasks),
-        )
-
-    except Exception as error:
-        _add_error(
-            state,
-            "Task planning",
-            error,
-        )
-        _finalize_state(state)
-        return state
-
-    # ----------------------------------
-    # 5. Route tasks to agents
-    # ----------------------------------
-
-    try:
-        routed_tasks = route_tasks(tasks)
-
-        state["execution_plan"] = [
-            task.model_dump()
-            for task in routed_tasks
-        ]
-
-        state["selected_agents"] = list(dict.fromkeys(
-            task.assigned_agent
-            for task in routed_tasks
-            if task.assigned_agent is not None
-        ))
-
-        logger.info(
-            "Tasks routed | request_id=%s | selected_agents=%s",
-            request_id,
-            state["selected_agents"],
-        )
-
-    except Exception as error:
-        _add_error(
-            state,
-            "Task routing",
-            error,
-        )
-        _finalize_state(state)
-        return state
-
-    # ----------------------------------
-    # 6. Execute department agents
-    # ----------------------------------
-
-    try:
-        execute_tasks(
-            tasks=routed_tasks,
-            request=request,
-            request_id=request_id,
-            max_workers=max_workers,
-            state=state,
-        )
-
-    except Exception as error:
-        _add_error(
-            state,
-            "Agent execution",
-            error,
-        )
-
-        # Continue to post-execution processing.
-        # Any results already stored in state are preserved.
-
-    # ----------------------------------
-    # 7. Process Prediction and Optimization
-    # ----------------------------------
-
-    try:
-        process_post_execution(
-            state=state,
-            request=request,
-            prediction_component=prediction_component,
-            optimization_engine=optimization_engine,
-        )
-
-    except Exception as error:
-        _add_error(
-            state,
-            "Post-execution processing",
-            error,
-        )
-
-    # ----------------------------------
-    # 8. Aggregate final response
-    # ----------------------------------
-
-    _finalize_state(state)
-
-    # ----------------------------------
-    # 9. Save workflow memory
-    # ----------------------------------
-
-    if memory_manager is not None:
-        try:
-            saved_ids = memory_manager.save_workflow_memory(state)
-            state.setdefault("memory_context", {})[
-                "saved_memory_ids"
-            ] = saved_ids
-        except Exception as error:
-            _add_error(
-                state,
-                "Memory saving",
-                error,
-            )
-
-    # ----------------------------------
-    # 10. Return final workflow state
-    # ----------------------------------
-
-    return state
+__all__ = [
+    "run_supervisor",
+    "stream_supervisor",
+    "get_supervisor_mermaid",
+]

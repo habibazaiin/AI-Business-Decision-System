@@ -106,7 +106,8 @@ def test_run_supervisor_resolves_and_saves_memory(monkeypatch):
     assert calls["understand_memory"]["selected_request_id"] == "old-req-1"
     assert "memory_context" in captured_agent_context["T1"]
     assert captured_agent_context["T1"]["memory_context"]["selected_request_id"] == "old-req-1"
-    assert calls["saved_state"] is state
+    assert calls["saved_state"]["request_id"] == state["request_id"]
+    assert calls["saved_state"]["final_response_data"] == state["final_response_data"]
     assert state["memory_context"]["saved_memory_ids"] == ["mem-1", "mem-2"]
     assert state["final_response_data"]["workflow_status"] == "completed"
     assert state["errors"] == []
