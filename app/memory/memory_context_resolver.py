@@ -139,8 +139,63 @@ class MemoryContextResolver:
 
 
     @staticmethod
+    def _compact_content(content: str, max_chars: int = 500) -> str:
+        """
+        Produce a concise, high-signal representation of a memory's content
+        so LLM prompts stay well within provider token limits.
+        """
+        if not content:
+            return ""
+
+        try:
+            parsed = json.loads(content)
+        except (TypeError, ValueError):
+            parsed = None
+
+        if isinstance(parsed, dict):
+            compact = {}
+            for key in (
+                "user_query",
+                "objective",
+                "time_period",
+                "departments",
+                "agent_name",
+                "status",
+                "workflow_status",
+                "summary",
+                "overview",
+                "executive_summary",
+            ):
+                value = parsed.get(key)
+                if value not in (None, "", [], {}):
+                    compact[key] = value
+
+            recs = parsed.get("recommendations")
+            if isinstance(recs, list) and recs:
+                compact["recommendations"] = [
+                    rec.get("action", str(rec)) if isinstance(rec, dict) else str(rec)
+                    for rec in recs[:3]
+                ]
+
+            risks = parsed.get("risks")
+            if isinstance(risks, list) and risks:
+                compact["risks"] = [str(risk) for risk in risks[:3]]
+
+            if compact:
+                serialized = json.dumps(compact, ensure_ascii=False, default=str)
+                return (
+                    serialized[:max_chars] + "..."
+                    if len(serialized) > max_chars
+                    else serialized
+                )
+
+        text = str(content)
+        return text[:max_chars] + "..." if len(text) > max_chars else text
+
+    @staticmethod
     def _group_candidates_by_request_id(
         candidates,
+        max_memories_per_workflow: int = 4,
     ) -> list[dict]:
 
         grouped = {}
@@ -168,8 +223,26 @@ class MemoryContextResolver:
                 "department": memory.department,
                 "agent_name": memory.agent_name,
                 "created_at": memory.created_at.isoformat(),
-                "content": memory.content,
+                "content": MemoryContextResolver._compact_content(
+                    memory.content
+                ),
             })
+
+        # Prioritize high-signal memory types when capping per workflow
+        priority_order = {
+            "final_summary": 0,
+            "business_request": 1,
+            "department_result": 2,
+            "prediction": 3,
+            "optimization": 4,
+            "business_decision": 5,
+        }
+        for group in grouped.values():
+            if len(group["memories"]) > max_memories_per_workflow:
+                group["memories"].sort(
+                    key=lambda m: priority_order.get(m.get("memory_type"), 99)
+                )
+                group["memories"] = group["memories"][:max_memories_per_workflow]
 
         return list(grouped.values())
 
@@ -200,6 +273,11 @@ class MemoryContextResolver:
         grouped_candidates = (
             self._group_candidates_by_request_id(candidates)
         )
+        grouped_candidates.sort(
+            key=lambda item: item["relevance_score"],
+            reverse=True,
+        )
+        grouped_candidates = grouped_candidates[:5]
 
         candidates_text = self._format_candidates(
             grouped_candidates

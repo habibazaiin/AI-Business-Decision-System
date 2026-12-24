@@ -8,6 +8,21 @@ from app.contracts.agent_output import AgentOutput
 
 from app.orchestration.input_builder import build_agent_input
 from app.orchestration.agent_executor_registry import get_agent_executor
+from app.orchestration.request_understanding import _compact_memory_context
+
+
+def _compact_memory_for_agent(memory_context: dict) -> dict:
+    return {
+        "resolution_status": memory_context.get("resolution_status"),
+        "selected_request_id": memory_context.get("selected_request_id"),
+        "resolution_reason": memory_context.get("resolution_reason", ""),
+        "total_memories": memory_context.get("total_memories", 0),
+        "memories": _compact_memory_context(
+            memory_context,
+            max_memories=6,
+            max_chars=400,
+        ),
+    }
 
 
 def _update_task_state(
@@ -236,7 +251,9 @@ def execute_tasks(
                     and isinstance(state.get("memory_context"), dict)
                     and state["memory_context"].get("resolution_status") == "resolved"
                 ):
-                    dependency_results["memory_context"] = state["memory_context"]
+                    dependency_results["memory_context"] = (
+                        _compact_memory_for_agent(state["memory_context"])
+                    )
 
                 task.status = "running"
                 _update_task_state(task, state)

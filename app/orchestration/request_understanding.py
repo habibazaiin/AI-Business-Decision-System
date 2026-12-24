@@ -2,6 +2,72 @@ import json
 from app.contracts.supervisor_schemas import BusinessRequest
 
 
+def _compact_memory_content(content, max_chars: int = 400) -> str:
+    if not content:
+        return ""
+    if isinstance(content, str):
+        try:
+            parsed = json.loads(content)
+        except (TypeError, ValueError):
+            parsed = None
+    elif isinstance(content, dict):
+        parsed = content
+    else:
+        parsed = None
+
+    if isinstance(parsed, dict):
+        compact = {}
+        for key in (
+            "user_query",
+            "objective",
+            "time_period",
+            "departments",
+            "agent_name",
+            "status",
+            "workflow_status",
+            "summary",
+            "overview",
+            "executive_summary",
+        ):
+            val = parsed.get(key)
+            if val not in (None, "", [], {}):
+                compact[key] = val
+        if compact:
+            serialized = json.dumps(compact, ensure_ascii=False, default=str)
+            return (
+                serialized[:max_chars] + "..."
+                if len(serialized) > max_chars
+                else serialized
+            )
+
+    text = str(content)
+    return text[:max_chars] + "..." if len(text) > max_chars else text
+
+
+def _compact_memory_context(
+    memory_context: dict,
+    max_memories: int = 6,
+    max_chars: int = 400,
+) -> list[dict]:
+    compact_items = []
+    for item in (memory_context.get("memories") or [])[:max_memories]:
+        if not isinstance(item, dict):
+            continue
+        mem = item.get("memory") if isinstance(item.get("memory"), dict) else item
+        compact_items.append({
+            "memory_type": mem.get("memory_type"),
+            "user_query": mem.get("user_query"),
+            "objective": mem.get("objective"),
+            "department": mem.get("department"),
+            "agent_name": mem.get("agent_name"),
+            "content": _compact_memory_content(
+                mem.get("content", ""),
+                max_chars=max_chars,
+            ),
+        })
+    return compact_items
+
+
 def understand_request(
     llm,
     user_query: str,
@@ -19,7 +85,7 @@ def understand_request(
         and memory_context.get("memories")
     ):
         memory_json = json.dumps(
-            memory_context.get("memories"),
+            _compact_memory_context(memory_context),
             ensure_ascii=False,
             default=str,
             indent=2,

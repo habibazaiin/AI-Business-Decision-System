@@ -587,3 +587,37 @@ def test_has_past_reference_detects_arabic_references(query):
 )
 def test_has_past_reference_ignores_arabic_data_period_queries(query):
     assert MemoryContextResolver._has_past_reference(query) is False
+
+
+def test_grouping_compacts_large_json_memory_content():
+    import json
+
+    huge_payload = {
+        "summary": "Q4 net profit margin was 26.81%.",
+        "status": "completed",
+        "agent_name": "FinanceAgent",
+        "metrics": {"big_table": ["x" * 200] * 250},
+        "data": {"tool_calls": [{"result": "y" * 500}] * 20},
+    }
+    raw_content = json.dumps(huge_payload)
+    assert len(raw_content) > 50000
+
+    mem = BusinessMemory(
+        memory_id="wf-big_dept",
+        request_id="wf-big",
+        memory_type="department_result",
+        content=raw_content,
+        user_query="Analyze Q4 finances.",
+        objective="Check Q4 margin.",
+        department="Finance",
+        agent_name="FinanceAgent",
+    )
+
+    grouped = MemoryContextResolver._group_candidates_by_request_id(
+        [create_candidate(mem)]
+    )
+    compacted_content = grouped[0]["memories"][0]["content"]
+    assert len(compacted_content) <= 503
+    assert "Q4 net profit margin was 26.81%." in compacted_content
+    assert "big_table" not in compacted_content
+    assert "tool_calls" not in compacted_content
