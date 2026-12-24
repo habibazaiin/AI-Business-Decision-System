@@ -271,3 +271,66 @@ def test_aggregate_mixed_workflow():
     assert len(result.department_summaries) == 2
     assert result.prediction.status == "partial"
     assert result.pending_components == ["Optimization"]
+
+
+def test_aggregate_preserves_task_id_and_builds_executive_summary():
+    state = {
+        "request_id": "req-10",
+        "agent_results": {
+            "T1": {
+                "agent_name": "FinanceAgent",
+                "status": "completed",
+                "summary": "Net profit margin reached 22%.",
+                "recommendations": [
+                    {
+                        "action": "Keep discounts below 10%",
+                        "reason": "Protects net margin",
+                        "priority": "high",
+                    }
+                ],
+                "risks": ["High Q4 shipping cost"],
+            }
+        },
+        "prediction_results": {},
+        "optimization_results": {},
+        "pending_components": [],
+        "errors": [],
+    }
+
+    result = aggregate_final_response(state)
+
+    assert result.department_summaries[0].task_id == "T1"
+    assert "Workflow Status: COMPLETED" in result.executive_summary
+    assert "FinanceAgent (T1)" in result.executive_summary
+    assert "Keep discounts below 10%" in result.executive_summary
+    assert "High Q4 shipping cost" in result.executive_summary
+
+
+def test_aggregate_includes_failed_and_blocked_tasks_from_execution_plan():
+    state = {
+        "request_id": "req-11",
+        "execution_plan": [
+            {
+                "task_id": "T1",
+                "assigned_agent": "SalesAgent",
+                "status": "failed",
+            },
+            {
+                "task_id": "T2",
+                "assigned_agent": "MarketingAgent",
+                "status": "blocked",
+            },
+        ],
+        "agent_results": {},
+        "prediction_results": {},
+        "optimization_results": {},
+        "pending_components": [],
+        "errors": ["Execution failed for task T1: boom"],
+    }
+
+    result = aggregate_final_response(state)
+
+    assert result.workflow_status == "failed"
+    assert len(result.department_summaries) == 2
+    assert {s.task_id for s in result.department_summaries} == {"T1", "T2"}
+    assert "Failed: 2" in result.overview

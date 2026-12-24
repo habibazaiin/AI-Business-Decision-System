@@ -566,3 +566,153 @@ def test_blocked_dependency_propagates_through_multiple_tasks(
 
     assert any("T2" in error for error in state["errors"])
     assert any("T3" in error for error in state["errors"])
+
+
+def test_dependency_context_is_serialized_as_json_dict(monkeypatch):
+    import json
+
+    captured_contexts = {}
+
+    def fake_get_agent_executor(agent_name):
+        def executor(agent_input):
+            captured_contexts[agent_input.task_id] = agent_input.context
+
+            return AgentOutput(
+                request_id="test-request-id",
+                task_id=agent_input.task_id,
+                agent_name=agent_name,
+                status="completed",
+                summary=f"{agent_name} completed",
+                data={"value": 42},
+                metrics={"score": 9.5},
+            )
+
+        return executor
+
+    monkeypatch.setattr(
+        coordinator,
+        "get_agent_executor",
+        fake_get_agent_executor,
+    )
+
+    tasks = [
+        Task(
+            task_id="T1",
+            description="Finance analysis",
+            required_capability="revenue_analysis",
+            assigned_agent="FinanceAgent",
+            dependencies=[],
+        ),
+        Task(
+            task_id="T2",
+            description="Marketing budget recommendation",
+            required_capability="marketing_budget_recommendations",
+            assigned_agent="MarketingAgent",
+            dependencies=["T1"],
+        ),
+    ]
+
+    request = BusinessRequest(
+        user_query="Review finances and recommend marketing budget",
+        objective="Optimize marketing budget",
+        time_period="Q4 2026",
+    )
+
+    results = coordinator.execute_tasks(
+        tasks=tasks,
+        request=request,
+        request_id="test-request-id",
+    )
+
+    assert set(results.keys()) == {"T1", "T2"}
+    dep_payload = captured_contexts["T2"]["T1"]
+    assert isinstance(dep_payload, dict)
+    assert dep_payload["agent_name"] == "FinanceAgent"
+    assert dep_payload["metrics"] == {"score": 9.5}
+    # Confirm clean JSON serialization
+    json.dumps(dep_payload)
+
+
+def test_execute_task_validates_identity_and_failed_status(monkeypatch):
+    request = BusinessRequest(
+        user_query="Analyze campaigns",
+        objective="Evaluate campaigns",
+    )
+    task = Task(
+        task_id="T1",
+        description="Campaign analysis",
+        required_capability="campaign_performance_analysis",
+        assigned_agent="MarketingAgent",
+    )
+
+    def make_executor(output):
+        return lambda agent_name: (lambda agent_input: output)
+
+    # request_id mismatch
+    monkeypatch.setattr(
+        coordinator,
+        "get_agent_executor",
+        make_executor(
+            AgentOutput(
+                request_id="wrong-req",
+                task_id="T1",
+                agent_name="MarketingAgent",
+                status="completed",
+                summary="ok",
+            )
+        ),
+    )
+    with pytest.raises(ValueError, match="request_id mismatch"):
+        coordinator.execute_task(task, request, "expected-req")
+
+    # task_id mismatch
+    monkeypatch.setattr(
+        coordinator,
+        "get_agent_executor",
+        make_executor(
+            AgentOutput(
+                request_id="expected-req",
+                task_id="wrong-task",
+                agent_name="MarketingAgent",
+                status="completed",
+                summary="ok",
+            )
+        ),
+    )
+    with pytest.raises(ValueError, match="task_id mismatch"):
+        coordinator.execute_task(task, request, "expected-req")
+
+    # agent_name mismatch
+    monkeypatch.setattr(
+        coordinator,
+        "get_agent_executor",
+        make_executor(
+            AgentOutput(
+                request_id="expected-req",
+                task_id="T1",
+                agent_name="WrongAgent",
+                status="completed",
+                summary="ok",
+            )
+        ),
+    )
+    with pytest.raises(ValueError, match="Agent name mismatch"):
+        coordinator.execute_task(task, request, "expected-req")
+
+    # failed status
+    monkeypatch.setattr(
+        coordinator,
+        "get_agent_executor",
+        make_executor(
+            AgentOutput(
+                request_id="expected-req",
+                task_id="T1",
+                agent_name="MarketingAgent",
+                status="failed",
+                summary="failed",
+                errors=[{"code": "ERR", "message": "Boom"}],
+            )
+        ),
+    )
+    with pytest.raises(RuntimeError, match="failed status"):
+        coordinator.execute_task(task, request, "expected-req")

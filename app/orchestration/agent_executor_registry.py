@@ -1,12 +1,36 @@
-from app.agents.placeholder import placeholder_agent
+from functools import lru_cache
+
+
+@lru_cache(maxsize=1)
+def _get_marketing_agent():
+    from app.agents.marketing.agent import MarketingAgent
+
+    return MarketingAgent()
+
+
+@lru_cache(maxsize=1)
+def _get_finance_agent():
+    from app.agents.finance.agent import FinanceAgent
+
+    return FinanceAgent()
+
+
+def execute_marketing_agent(agent_input):
+    return _get_marketing_agent().run(agent_input)
+
+
+def execute_finance_agent(agent_input):
+    return _get_finance_agent().run(agent_input)
 
 
 AGENT_EXECUTORS = {
-    "SalesAgent": placeholder_agent,
-    "MarketingAgent": placeholder_agent,
-    "FinanceAgent": placeholder_agent,
-    "InventoryAgent": placeholder_agent,
+    "MarketingAgent": execute_marketing_agent,
+    "FinanceAgent": execute_finance_agent,
 }
+
+
+def get_implemented_agents() -> set[str]:
+    return set(AGENT_EXECUTORS.keys())
 
 
 def get_agent_executor(agent_name: str):

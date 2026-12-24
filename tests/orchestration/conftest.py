@@ -32,7 +32,7 @@ def offline_supervisor(monkeypatch):
             decision_variables=["inventory_allocation"],
         )
 
-    def mock_create_execution_plan(llm, request):
+    def mock_create_execution_plan(llm, request, **kwargs):
         # These tests focus on Prediction and Optimization integration.
         # Department task execution is intentionally excluded.
         return []

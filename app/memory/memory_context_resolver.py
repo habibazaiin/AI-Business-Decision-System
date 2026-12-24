@@ -46,8 +46,24 @@ class MemoryContextResolver:
             return False
 
         reference_patterns = [
-            # Explicit time references
-            r"\b(yesterday|last time|last week|last month)\b",
+            # Explicit reference to a previous session/attempt
+            r"\blast time\b",
+
+            # Time reference paired with a workflow/activity noun
+            (
+                r"\b(yesterday|last week|last month)(?:'s)?\s+"
+                r"(?:(?:sales|marketing|finance|inventory|"
+                r"operations|business)\s+)?"
+                r"(analysis|report|workflow|forecast|optimization|"
+                r"prediction|review|session|discussion|conversation|results?)\b"
+            ),
+
+            # Past-work verb paired with an explicit past time phrase
+            (
+                r"\b(?:we\s+)?(?:did|ran|created|completed|worked on|"
+                r"were working on|discussed|talked about|analyzed)"
+                r"\b.{0,40}\b(yesterday|last week|last month)\b"
+            ),
 
             # Previous or earlier business activities
             (
@@ -100,6 +116,20 @@ class MemoryContextResolver:
             r"\bpick up where we left off\b",
             r"\brevisit\b.{0,80}\b(analysis|report|forecast|optimization)\b",
             r"\bbring back\b.{0,80}\bfrom before\b",
+
+            # Arabic references to previous workflows/discussions
+            (
+                r"(التحليل|التقرير|التوقع|التنبؤ|التحسين|المراجعة|المحادثة|الجلسة|النتائج)"
+                r"\s+(السابق|السابقة|الماضي|الماضية|اللي فات|اللي فاتت|الأخير|الأخيرة)"
+            ),
+            (
+                r"(كمّل|كمل|تابع|ابن[يِ]?|ارجع|استكمل|اربط)"
+                r".{0,40}"
+                r"(السابق|السابقة|اللي فات|اللي فاتت|قبل كده|قبل كدا|المرة اللي فاتت|إمبارح|امبارح|أمس|امس)"
+            ),
+            r"(زي ما|كما)\s+(اتكلمنا|ناقشنا|قولنا|ذكرنا|حللنا|اتفقنا)\s+(قبل كده|قبل كدا|سابقاً|سابقا|المرة اللي فاتت|إمبارح|امبارح|أمس|امس)",
+            r"(فاكر|تتذكر|أتذكر).{0,40}(التحليل|التقرير|التوقع|المحادثة|اللي عملناه|إمبارح|امبارح|أمس|امس|اللي فات)",
+            r"المرة اللي فاتت",
         ]
 
         return any(
@@ -305,10 +335,18 @@ Instructions:
                 ),
             )
 
+        candidate_scores = {
+            candidate.memory.memory_id: candidate.relevance_score
+            for candidate in candidates
+        }
+
         selected_memories = [
             MemorySearchResult(
                 memory=memory,
-                relevance_score=0.0,
+                relevance_score=candidate_scores.get(
+                    memory.memory_id,
+                    0.0,
+                ),
             )
             for memory in workflow_memories
         ]

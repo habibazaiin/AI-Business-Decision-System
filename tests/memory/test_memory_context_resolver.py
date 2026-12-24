@@ -165,6 +165,10 @@ def test_resolved_workflow():
     assert retriever.workflow_called is True
     assert llm.invoke_called is True
 
+    # Matching candidate preserves its relevance score
+    by_id = {r.memory.memory_id: r.relevance_score for r in result.memories}
+    assert by_id[memory.memory_id] == 0.85
+
 
 def test_ambiguous_workflow():
 
@@ -547,3 +551,39 @@ def test_not_found_decision_preserves_resolution_reason():
 
     assert context.resolution_status == "not_found"
     assert context.resolution_reason == reason
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Analyze marketing campaign performance for last month.",
+        "What were our sales last week?",
+        "Show me yesterday's revenue.",
+        "Analyze last month's profit margins.",
+    ],
+)
+def test_has_past_reference_ignores_data_period_queries(query):
+    assert MemoryContextResolver._has_past_reference(query) is False
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "كمّل على التحليل السابق للمخزون",
+        "زي ما اتكلمنا قبل كده عن المبيعات",
+        "ارجع لتقرير التسويق اللي فات",
+    ],
+)
+def test_has_past_reference_detects_arabic_references(query):
+    assert MemoryContextResolver._has_past_reference(query) is True
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "حلل مبيعات الشهر اللي فات",
+        "ما هي أرباح الأسبوع الماضي؟",
+    ],
+)
+def test_has_past_reference_ignores_arabic_data_period_queries(query):
+    assert MemoryContextResolver._has_past_reference(query) is False

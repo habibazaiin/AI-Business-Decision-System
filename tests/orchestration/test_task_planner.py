@@ -231,3 +231,45 @@ def test_task_status_must_be_pending(business_request):
 
     with pytest.raises(ValueError):
         create_execution_plan(llm, business_request)
+
+
+def test_available_agents_accepts_marketing_and_finance_capabilities(
+    business_request,
+):
+    tasks = [
+        create_task("task_1", "revenue_analysis"),
+        create_task(
+            "task_2",
+            "marketing_budget_recommendations",
+            dependencies=["task_1"],
+        ),
+    ]
+
+    llm = create_mock_llm(tasks)
+
+    result = create_execution_plan(
+        llm,
+        business_request,
+        available_agents={"MarketingAgent", "FinanceAgent"},
+    )
+
+    assert len(result) == 2
+    assert result[0].required_capability == "revenue_analysis"
+    assert result[1].required_capability == "marketing_budget_recommendations"
+
+
+def test_available_agents_rejects_unimplemented_agent_capability(
+    business_request,
+):
+    tasks = [
+        create_task("task_1", "sales_performance_analysis"),
+    ]
+
+    llm = create_mock_llm(tasks)
+
+    with pytest.raises(ValueError, match="Unknown capability"):
+        create_execution_plan(
+            llm,
+            business_request,
+            available_agents={"MarketingAgent", "FinanceAgent"},
+        )

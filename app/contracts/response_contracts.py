@@ -1,4 +1,3 @@
-
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -10,6 +9,8 @@ from app.contracts.optimization_contracts import OptimizationOutput
 
 class DepartmentSummary(BaseModel):
     agent_name: str
+
+    task_id: str | None = None
 
     status: Literal["completed", "partial", "failed"]
 
@@ -40,6 +41,8 @@ class FinalResponse(BaseModel):
     ]
 
     overview: str = ""
+
+    executive_summary: str = ""
 
     department_summaries: list[DepartmentSummary] = Field(
         default_factory=list

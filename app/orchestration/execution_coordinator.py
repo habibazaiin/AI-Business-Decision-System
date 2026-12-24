@@ -223,9 +223,23 @@ def execute_tasks(
             for task in ready_tasks:
 
                 dependency_results = {
-                    dependency: available_results[dependency]
+                    dependency: (
+                        available_results[dependency].model_dump(mode="json")
+                        if hasattr(available_results[dependency], "model_dump")
+                        else available_results[dependency]
+                    )
                     for dependency in task.dependencies
                 }
+
+                if (
+                    state is not None
+                    and isinstance(state.get("memory_context"), dict)
+                    and state["memory_context"].get("resolution_status") == "resolved"
+                ):
+                    dependency_results["memory_context"] = state["memory_context"]
+
+                task.status = "running"
+                _update_task_state(task, state)
 
                 future = executor.submit(
                     execute_task,

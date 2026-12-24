@@ -145,11 +145,6 @@ def test_build_optimization_input():
 
     print("BUILD OPTIMIZATION INPUT TEST PASSED!")
 
-if __name__ == "__main__":
-    test_extract_agent_data()
-    test_build_prediction_input()
-    test_build_optimization_input()
-
 
 def test_build_agent_input():
     task = Task(
@@ -308,3 +303,118 @@ def test_build_optimization_input_transfers_decision_variables():
     assert result.constraints == {"budget": 50000}
     assert result.agent_results == {}
     assert result.prediction_results == {}
+
+
+def test_build_agent_input_forwards_time_period_without_mutating_context():
+    task = Task(
+        task_id="T1",
+        description="Analyze Q4 finances.",
+        required_capability="revenue_analysis",
+        assigned_agent="FinanceAgent",
+    )
+
+    request = BusinessRequest(
+        user_query="Analyze Q4 2026 finances.",
+        objective="Review Q4 profitability.",
+        time_period="2026-10-01 to 2026-12-31",
+    )
+
+    original_context = {"product_id": "PROD_001"}
+
+    result = build_agent_input(
+        task=task,
+        request=request,
+        request_id="test-010",
+        context=original_context,
+    )
+
+    assert result.time_period == "2026-10-01 to 2026-12-31"
+    assert result.context["time_period"] == "2026-10-01 to 2026-12-31"
+    assert result.context["product_id"] == "PROD_001"
+    assert "time_period" not in original_context
+
+
+def test_build_agent_input_omits_time_period_in_context_when_none():
+    task = Task(
+        task_id="T1",
+        description="Analyze campaigns.",
+        required_capability="campaign_performance_analysis",
+        assigned_agent="MarketingAgent",
+    )
+
+    request = BusinessRequest(
+        user_query="Analyze marketing campaigns.",
+        objective="Evaluate campaign ROAS.",
+    )
+
+    result = build_agent_input(
+        task=task,
+        request=request,
+        request_id="test-011",
+    )
+
+    assert result.time_period is None
+    assert "time_period" not in result.context
+
+
+def test_extract_agent_data_preserves_metrics_summary_findings_and_recommendations():
+    finance_output = AgentOutput(
+        request_id="test-012",
+        task_id="T1",
+        agent_name="FinanceAgent",
+        status="completed",
+        summary="Profit margin is 24%.",
+        data={},
+        metrics={"net_margin_pct": 24.0, "total_revenue": 150000.0},
+        findings=[
+            {
+                "title": "Healthy Margin",
+                "description": "Net margin exceeds target.",
+                "evidence": ["24% net margin"],
+            }
+        ],
+        recommendations=[
+            {
+                "action": "Scale top SKU",
+                "reason": "Strong profitability",
+                "priority": "high",
+            }
+        ],
+    )
+
+    result = extract_agent_data({"T1": finance_output})
+
+    entry = result["FinanceAgent"][0]
+    assert entry["task_id"] == "T1"
+    assert entry["status"] == "completed"
+    assert entry["data"] == {}
+    assert entry["summary"] == "Profit margin is 24%."
+    assert entry["metrics"]["net_margin_pct"] == 24.0
+    assert entry["findings"][0]["title"] == "Healthy Margin"
+    assert entry["recommendations"][0]["action"] == "Scale top SKU"
+
+
+def test_extract_historical_data_reads_monthly_trends_from_metrics():
+    finance_output = AgentOutput(
+        request_id="test-013",
+        task_id="T1",
+        agent_name="FinanceAgent",
+        status="completed",
+        summary="Monthly finance trends.",
+        data={},
+        metrics={
+            "monthly_trends": [
+                {"month": "2026-10", "revenue": 10000},
+                {"month": "2026-11", "revenue": 12000},
+            ]
+        },
+    )
+
+    result = extract_historical_data({"T1": finance_output})
+
+    assert "FinanceAgent" in result
+    assert result["FinanceAgent"][0]["task_id"] == "T1"
+    assert result["FinanceAgent"][0]["data"] == [
+        {"month": "2026-10", "revenue": 10000},
+        {"month": "2026-11", "revenue": 12000},
+    ]

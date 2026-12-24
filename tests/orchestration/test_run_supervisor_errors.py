@@ -49,7 +49,7 @@ def test_request_understanding_failure(
     )
 
     assert state["request_id"]
-    assert state["request"] if "request" in state else True
+    assert "request" not in state
 
     assert any(
         "Request understanding error" in error
@@ -57,7 +57,8 @@ def test_request_understanding_failure(
         for error in state["errors"]
     )
 
-    assert state["execution_plan"] if "execution_plan" in state else True
+    assert "execution_plan" not in state
+    assert state["final_response_data"]["workflow_status"] == "failed"
 
 
 # ==========================================

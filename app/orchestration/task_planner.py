@@ -1,4 +1,3 @@
-
 from app.contracts.supervisor_schemas import (
     BusinessRequest,
     TaskPlan,
@@ -7,12 +6,28 @@ from app.contracts.supervisor_schemas import (
 from app.orchestration.agent_capability_registry import AGENT_REGISTRY
 
 
-def _validate_execution_plan(tasks):
+def _get_active_registry(available_agents: set[str] | None = None):
+    if available_agents is None:
+        return AGENT_REGISTRY
+
+    return {
+        agent: info
+        for agent, info in AGENT_REGISTRY.items()
+        if agent in available_agents
+    }
+
+
+def _validate_execution_plan(
+    tasks,
+    available_agents: set[str] | None = None,
+):
     """Validate the generated plan before returning it."""
+
+    active_registry = _get_active_registry(available_agents)
 
     available_capabilities = {
         capability
-        for agent_info in AGENT_REGISTRY.values()
+        for agent_info in active_registry.values()
         for capability in agent_info["capabilities"]
     }
 
@@ -94,13 +109,19 @@ def _validate_execution_plan(tasks):
             raise ValueError("TaskPlan contains circular dependencies.")
 
 
-def create_execution_plan(llm, request: BusinessRequest):
+def create_execution_plan(
+    llm,
+    request: BusinessRequest,
+    available_agents: set[str] | None = None,
+):
 
     structured_llm = llm.with_structured_output(TaskPlan)
 
+    active_registry = _get_active_registry(available_agents)
+
     available_capabilities = {
         agent: info["capabilities"]
-        for agent, info in AGENT_REGISTRY.items()
+        for agent, info in active_registry.items()
     }
 
     prompt = f"""
@@ -160,11 +181,18 @@ Instructions:
 
 17. Do not create unnecessary or duplicate tasks.
 
+18. If none of the requested departments are currently
+    available in the provided registry, return an empty
+    tasks list ([]).
+
 Return a structured TaskPlan.
 """
 
     result = structured_llm.invoke(prompt)
 
-    _validate_execution_plan(result.tasks)
+    _validate_execution_plan(
+        result.tasks,
+        available_agents=available_agents,
+    )
 
     return result.tasks

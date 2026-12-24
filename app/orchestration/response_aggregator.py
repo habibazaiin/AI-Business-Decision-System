@@ -1,4 +1,3 @@
-
 from typing import Any
 
 from app.contracts.response_contracts import (
@@ -46,19 +45,25 @@ def _extract_component_errors(errors: list) -> list[str]:
 
 def _build_department_summaries(
     agent_results: dict[str, Any],
+    execution_plan: list[dict[str, Any]] | None = None,
 ) -> list[DepartmentSummary]:
 
     summaries = []
+    seen_task_ids = set()
 
-    for result in agent_results.values():
+    for task_id, result in agent_results.items():
 
         data = _to_dict(result)
 
         if not data:
             continue
 
+        resolved_task_id = data.get("task_id") or task_id
+        seen_task_ids.add(resolved_task_id)
+
         summary = DepartmentSummary(
             agent_name=data.get("agent_name", "UnknownAgent"),
+            task_id=resolved_task_id,
             status=data.get("status", "failed"),
             summary=data.get("summary", ""),
             findings=data.get("findings", []),
@@ -72,6 +77,28 @@ def _build_department_summaries(
         )
 
         summaries.append(summary)
+
+    # Reflect failed or blocked tasks from execution_plan that produced no agent_results entry
+    for task in execution_plan or []:
+        task_data = _to_dict(task)
+        task_id = task_data.get("task_id")
+        task_status = task_data.get("status")
+
+        if (
+            not task_id
+            or task_id in seen_task_ids
+            or task_status not in ("failed", "blocked")
+        ):
+            continue
+
+        summaries.append(
+            DepartmentSummary(
+                agent_name=task_data.get("assigned_agent") or "UnknownAgent",
+                task_id=task_id,
+                status="failed",
+                summary=f"Task {task_id} {task_status}.",
+            )
+        )
 
     return summaries
 
@@ -120,6 +147,79 @@ def _build_overview(
     return " | ".join(parts)
 
 
+def _build_executive_summary(
+    workflow_status: str,
+    overview: str,
+    department_summaries: list[DepartmentSummary],
+    prediction: PredictionOutput | None,
+    optimization: OptimizationOutput | None,
+    pending_components: list[str],
+    risks: list[str],
+    errors: list[str],
+) -> str:
+    """Build a structured, human-readable decision summary."""
+
+    lines = [
+        f"Workflow Status: {workflow_status.upper()}",
+        overview,
+    ]
+
+    if department_summaries:
+        lines.append("")
+        lines.append("Department Insights:")
+        for dept in department_summaries:
+            label = (
+                f"{dept.agent_name} ({dept.task_id})"
+                if dept.task_id
+                else dept.agent_name
+            )
+            detail = dept.summary or f"Status: {dept.status}"
+            lines.append(f"- {label} [{dept.status}]: {detail}")
+            for rec in dept.recommendations[:2]:
+                lines.append(
+                    f"  * Recommendation ({rec.priority}): {rec.action}"
+                )
+
+    if prediction is not None:
+        lines.append("")
+        lines.append(
+            f"Prediction [{prediction.status}]: "
+            f"{len(prediction.forecasts)} forecast target(s)."
+        )
+
+    if optimization is not None:
+        lines.append("")
+        rec_info = (
+            f" Recommended scenario: {optimization.recommended_scenario_id}."
+            if optimization.recommended_scenario_id
+            else ""
+        )
+        lines.append(
+            f"Optimization [{optimization.status}]: "
+            f"{len(optimization.scenarios)} scenario(s).{rec_info}"
+        )
+
+    if pending_components:
+        lines.append("")
+        lines.append(
+            f"Pending Components: {', '.join(pending_components)}"
+        )
+
+    if risks:
+        lines.append("")
+        lines.append("Key Risks:")
+        for risk in risks:
+            lines.append(f"- {risk}")
+
+    if errors:
+        lines.append("")
+        lines.append("Errors:")
+        for error in errors:
+            lines.append(f"- {error}")
+
+    return "\n".join(lines)
+
+
 def aggregate_final_response(
     state: dict[str, Any],
 ) -> FinalResponse:
@@ -129,7 +229,8 @@ def aggregate_final_response(
     """
 
     department_summaries = _build_department_summaries(
-        state.get("agent_results", {})
+        state.get("agent_results", {}),
+        execution_plan=state.get("execution_plan"),
     )
 
     prediction_data = state.get("prediction_results")
@@ -227,15 +328,31 @@ def aggregate_final_response(
         optimization,
     )
 
-    return FinalResponse(
-        request_id=state.get("request_id", ""),
+    deduped_assumptions = list(dict.fromkeys(assumptions))
+    deduped_risks = list(dict.fromkeys(risks))
+    deduped_errors = list(dict.fromkeys(errors))
+
+    executive_summary = _build_executive_summary(
         workflow_status=workflow_status,
         overview=overview,
         department_summaries=department_summaries,
         prediction=prediction,
         optimization=optimization,
         pending_components=pending_components,
-        assumptions=list(dict.fromkeys(assumptions)),
-        risks=list(dict.fromkeys(risks)),
-        errors=list(dict.fromkeys(errors)),
+        risks=deduped_risks,
+        errors=deduped_errors,
+    )
+
+    return FinalResponse(
+        request_id=state.get("request_id", ""),
+        workflow_status=workflow_status,
+        overview=overview,
+        executive_summary=executive_summary,
+        department_summaries=department_summaries,
+        prediction=prediction,
+        optimization=optimization,
+        pending_components=pending_components,
+        assumptions=deduped_assumptions,
+        risks=deduped_risks,
+        errors=deduped_errors,
     )

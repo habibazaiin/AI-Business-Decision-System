@@ -1,9 +1,15 @@
-
 import json
 from typing import Any
 
 from app.memory.memory_schemas import BusinessMemory
 from app.memory.memory_writer import MemoryWriter
+
+AGENT_TO_DEPARTMENT = {
+    "SalesAgent": "Sales",
+    "MarketingAgent": "Marketing",
+    "FinanceAgent": "Finance",
+    "InventoryAgent": "Inventory",
+}
 
 
 class MemoryManager:
@@ -36,6 +42,17 @@ class MemoryManager:
             indent=2,
         )
 
+    @staticmethod
+    def _infer_department(
+        agent_name: str | None,
+        fallback_department: str | None = None,
+    ) -> str | None:
+        if fallback_department:
+            return fallback_department
+        if not agent_name:
+            return None
+        return AGENT_TO_DEPARTMENT.get(agent_name, agent_name)
+
     def _create_memory(
         self,
         request_id: str,
@@ -45,10 +62,13 @@ class MemoryManager:
         objective: str = "",
         department: str | None = None,
         agent_name: str | None = None,
+        task_id: str | None = None,
     ) -> BusinessMemory:
 
+        suffix = task_id or department or agent_name or "general"
+
         return BusinessMemory(
-            memory_id=f"{request_id}_{memory_type}_{department or agent_name or 'general'}",
+            memory_id=f"{request_id}_{memory_type}_{suffix}",
             request_id=request_id,
             memory_type=memory_type,
             content=self._serialize(content),
@@ -58,6 +78,7 @@ class MemoryManager:
             agent_name=agent_name,
             metadata={
                 "source": "supervisor",
+                **({"task_id": task_id} if task_id else {}),
             },
         )
 
@@ -103,15 +124,22 @@ class MemoryManager:
                 )
             )
 
-        # 2. Department agent results
+        # 2. Department agent results (keyed by task_id or agent_name)
         agent_results = state.get("agent_results", {})
 
-        for agent_name, raw_result in agent_results.items():
+        for result_key, raw_result in agent_results.items():
 
             result = self._to_dict(raw_result)
 
             if not result:
                 continue
+
+            resolved_agent_name = result.get("agent_name") or result_key
+            resolved_task_id = result.get("task_id") or result_key
+            resolved_department = self._infer_department(
+                resolved_agent_name,
+                result.get("department"),
+            )
 
             memories.append(
                 self._create_memory(
@@ -120,8 +148,9 @@ class MemoryManager:
                     content=result,
                     user_query=user_query,
                     objective=objective,
-                    agent_name=agent_name,
-                    department=agent_name,
+                    agent_name=resolved_agent_name,
+                    department=resolved_department,
+                    task_id=resolved_task_id,
                 )
             )
 
