@@ -1,5 +1,5 @@
-from pydantic import BaseModel
-from typing import Any
+from typing import Any, Optional
+from pydantic import BaseModel, Field
 
 
 class AgentInput(BaseModel):
@@ -9,7 +9,8 @@ class AgentInput(BaseModel):
     task_description: str
     user_request: str
     objective: str
-    context: dict[str, Any]
-    data_references: list[str]
-    constraints: dict[str, Any]
-    agent_name: str
+    time_period: Optional[str] = None
+    context: dict[str, Any] = Field(default_factory=dict)
+    data_references: list[str] = Field(default_factory=list)
+    constraints: dict[str, Any] = Field(default_factory=dict)
+    agent_name: str = ""
