@@ -29,6 +29,7 @@ def _prepare_graph_and_config(
     memory_manager: Any | None = None,
     checkpointer: Any | None = None,
     thread_id: str | None = None,
+    on_task_event: Callable[[dict[str, Any]], None] | None = None,
 ):
     initial_state = build_initial_state(user_query)
 
@@ -41,6 +42,7 @@ def _prepare_graph_and_config(
         memory_manager=memory_manager,
         checkpointer=checkpointer,
         implemented_agents=get_implemented_agents(),
+        on_task_event=on_task_event,
         understand_fn=understand_request,
         plan_fn=create_execution_plan,
         route_fn=route_tasks,
@@ -68,6 +70,7 @@ def run_supervisor(
     memory_manager: Any | None = None,
     checkpointer: Any | None = None,
     thread_id: str | None = None,
+    on_task_event: Callable[[dict[str, Any]], None] | None = None,
 ) -> BusinessState:
     """Execute the full Supervisor workflow via LangGraph and return final state."""
     graph, initial_state, config = _prepare_graph_and_config(
@@ -80,6 +83,7 @@ def run_supervisor(
         memory_manager=memory_manager,
         checkpointer=checkpointer,
         thread_id=thread_id,
+        on_task_event=on_task_event,
     )
 
     if config is not None:
@@ -98,6 +102,7 @@ def stream_supervisor(
     memory_manager: Any | None = None,
     checkpointer: Any | None = None,
     thread_id: str | None = None,
+    on_task_event: Callable[[dict[str, Any]], None] | None = None,
 ) -> Iterator[tuple[str, dict[str, Any], BusinessState]]:
     """
     Stream each completed LangGraph node update.
@@ -114,6 +119,7 @@ def stream_supervisor(
         memory_manager=memory_manager,
         checkpointer=checkpointer,
         thread_id=thread_id,
+        on_task_event=on_task_event,
     )
 
     current_state: BusinessState = dict(initial_state)

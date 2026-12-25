@@ -81,6 +81,7 @@ def build_supervisor_graph(
     memory_manager: Any | None = None,
     checkpointer: Any | None = None,
     implemented_agents: set[str] | None = None,
+    on_task_event: Callable[[dict[str, Any]], None] | None = None,
     understand_fn: Callable = understand_request,
     plan_fn: Callable = create_execution_plan,
     route_fn: Callable = route_tasks,
@@ -276,13 +277,17 @@ def build_supervisor_graph(
         }
 
         try:
-            execute_fn(
-                tasks=routed_tasks,
-                request=request,
-                request_id=state["request_id"],
-                max_workers=max_workers,
-                state=working_state,
-            )
+            execute_kwargs: dict[str, Any] = {
+                "tasks": routed_tasks,
+                "request": request,
+                "request_id": state["request_id"],
+                "max_workers": max_workers,
+                "state": working_state,
+            }
+            if on_task_event is not None:
+                execute_kwargs["on_task_event"] = on_task_event
+
+            execute_fn(**execute_kwargs)
         except Exception as error:
             working_state["errors"].append(
                 f"Agent execution error: {str(error)}"

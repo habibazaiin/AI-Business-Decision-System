@@ -1,0 +1,172 @@
+import json
+
+from fastapi.testclient import TestClient
+
+from app.api import server
+from app.api.memory_service import MemoryService
+
+
+def _parse_sse(text: str) -> list[tuple[str, dict]]:
+    events = []
+    for block in text.strip().split("\n\n"):
+        if not block.strip():
+            continue
+        event_name = "message"
+        data_line = "{}"
+        for line in block.splitlines():
+            if line.startswith("event: "):
+                event_name = line[len("event: "):].strip()
+            elif line.startswith("data: "):
+                data_line = line[len("data: "):].strip()
+        events.append((event_name, json.loads(data_line)))
+    return events
+
+
+def test_health_endpoint():
+    client = TestClient(server.app)
+    res = client.get("/api/health")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "ok"
+    assert set(body["implemented_agents"]) == {
+        "FinanceAgent",
+        "MarketingAgent",
+        "InventoryAgent",
+    }
+    assert "groq" in body["env_status"]
+    assert "database" in body["env_status"]
+
+
+def test_mermaid_endpoint():
+    client = TestClient(server.app)
+    res = client.get("/api/graph/mermaid")
+    assert res.status_code == 200
+    assert "resolve_memory" in res.json()["mermaid"]
+    assert "aggregate_response" in res.json()["mermaid"]
+
+
+def test_memory_workflows_and_decision_endpoints(tmp_path, monkeypatch):
+    svc = MemoryService(storage_path=str(tmp_path / "qdrant"))
+    monkeypatch.setattr(server, "memory_service", svc)
+    try:
+        client = TestClient(server.app)
+        res = client.get("/api/memory/workflows")
+        assert res.status_code == 200
+        assert res.json()["workflows"] == []
+
+        dec_res = client.post(
+            "/api/workflows/req-test-1/decision",
+            json={
+                "scenario_id": "SCN-BALANCED",
+                "decision": "approved",
+                "notes": "Looks solid for Q1.",
+                "user_query": "Optimize Q4 budget",
+                "objective": "Maximize net profit",
+            },
+        )
+        assert dec_res.status_code == 200
+        assert dec_res.json()["decision"]["decision"] == "approved"
+
+        list_res = client.get("/api/memory/workflows")
+        workflows = list_res.json()["workflows"]
+        assert len(workflows) == 1
+        assert workflows[0]["request_id"] == "req-test-1"
+        assert workflows[0]["decision_status"] == "approved"
+
+        detail_res = client.get("/api/memory/workflows/req-test-1")
+        assert detail_res.status_code == 200
+        assert len(detail_res.json()["decisions"]) == 1
+
+        missing_res = client.get("/api/memory/workflows/does-not-exist")
+        assert missing_res.status_code == 404
+    finally:
+        svc.close()
+
+
+def test_stream_workflow_endpoint_emits_sse_and_preview_scenarios(monkeypatch):
+    def fake_stream(
+        llm,
+        user_query,
+        optimization_engine=None,
+        memory_resolver=None,
+        memory_manager=None,
+        on_task_event=None,
+    ):
+        state = {
+            "request_id": "req-sse-1",
+            "user_query": user_query,
+            "request": {
+                "user_query": user_query,
+                "objective": "Analyze Q4 profit.",
+                "departments": ["Finance"],
+                "constraints": {"budget": 5_000_000},
+                "decision_variables": [],
+            },
+            "execution_plan": [
+                {
+                    "task_id": "F1",
+                    "assigned_agent": "FinanceAgent",
+                    "required_capability": "profit_margin_calculation",
+                    "dependencies": [],
+                    "status": "completed",
+                    "description": "Analyze Q4 margin",
+                }
+            ],
+            "agent_results": {
+                "F1": {
+                    "request_id": "req-sse-1",
+                    "task_id": "F1",
+                    "agent_name": "FinanceAgent",
+                    "status": "completed",
+                    "summary": "Net margin reached 26.8%.",
+                    "metrics": {
+                        "pnl": {
+                            "total_revenue": 27_593_559.0,
+                            "net_profit": 7_398_852.63,
+                        }
+                    },
+                }
+            },
+            "prediction_results": {},
+            "optimization_results": {},
+            "scenarios": [],
+            "pending_components": ["Optimization"],
+            "errors": [],
+        }
+        if on_task_event:
+            on_task_event({
+                "event": "task_started",
+                "task_id": "F1",
+                "agent_name": "FinanceAgent",
+                "capability": "profit_margin_calculation",
+                "dependencies": [],
+            })
+        yield "plan_tasks", {"execution_plan": state["execution_plan"]}, state
+        yield "execute_agents", {"agent_results": state["agent_results"]}, state
+
+    monkeypatch.setattr(server, "get_llm", lambda: object())
+    monkeypatch.setattr(server, "stream_supervisor", fake_stream)
+
+    client = TestClient(server.app)
+    res = client.post(
+        "/api/workflows/stream",
+        json={
+            "user_query": "Analyze Q4 profit",
+            "use_memory": False,
+            "preview_scenarios": True,
+        },
+    )
+    assert res.status_code == 200
+    assert "text/event-stream" in res.headers["content-type"]
+
+    events = _parse_sse(res.text)
+    names = [name for name, _ in events]
+    assert "workflow_started" in names
+    assert "task_event" in names
+    assert "node_completed" in names
+    assert "workflow_completed" in names
+
+    completed_payload = dict(events)["workflow_completed"]
+    assert completed_payload["optimization_results"]["status"] == "completed"
+    assert len(completed_payload["scenarios"]) == 3
+    assert completed_payload["optimization_results"]["recommended_scenario_id"] == "SCN-BALANCED"

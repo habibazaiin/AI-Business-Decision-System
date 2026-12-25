@@ -31,3 +31,7 @@ env/
 
 # Local vector memory storage
 storage/
+
+# Frontend build & dependencies
+frontend/node_modules/
+frontend/dist/

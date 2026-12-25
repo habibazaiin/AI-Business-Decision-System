@@ -1,0 +1,256 @@
+import asyncio
+import json
+import os
+import threading
+from contextlib import asynccontextmanager
+from typing import Any, Literal
+
+from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+
+from app.api.demo_scenarios import build_preview_optimization_engine
+from app.api.memory_service import MemoryService
+from app.contracts.optimization_contracts import OptimizationInput
+from app.orchestration.agent_capability_registry import AGENT_REGISTRY
+from app.orchestration.agent_executor_registry import get_implemented_agents
+from app.orchestration.input_builder import build_optimization_input
+from app.orchestration.llm_config import get_llm
+from app.orchestration.response_aggregator import aggregate_final_response
+from app.orchestration.run_supervisor import stream_supervisor
+from app.orchestration.supervisor_graph import get_supervisor_mermaid
+
+load_dotenv()
+
+memory_service = MemoryService()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    yield
+    memory_service.close()
+
+
+app = FastAPI(
+    title="BASEER (بصير) — Business Decision OS API",
+    version="1.0.0",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+class WorkflowRunRequest(BaseModel):
+    user_query: str = Field(min_length=1)
+    use_memory: bool = True
+    preview_scenarios: bool = False
+
+
+class DecisionRequest(BaseModel):
+    scenario_id: str = Field(min_length=1)
+    decision: Literal["approved", "rejected", "revision_requested"]
+    notes: str = ""
+    user_query: str = ""
+    objective: str = ""
+
+
+def _serialize_sse(event_type: str, data: dict[str, Any]) -> str:
+    payload = json.dumps(data, ensure_ascii=False, default=str)
+    return f"event: {event_type}\ndata: {payload}\n\n"
+
+
+def _json_safe(value: Any) -> Any:
+    return json.loads(json.dumps(value, ensure_ascii=False, default=str))
+
+
+@app.get("/api/health")
+def health_check():
+    implemented = sorted(get_implemented_agents())
+    registry_summary = {
+        agent: {
+            "capabilities_count": len(info["capabilities"]),
+            "capabilities": info["capabilities"],
+            "implemented": agent in implemented,
+        }
+        for agent, info in AGENT_REGISTRY.items()
+    }
+    return {
+        "status": "ok",
+        "implemented_agents": implemented,
+        "agents": registry_summary,
+        "env_status": {
+            "groq": bool(os.getenv("GROQ_API_KEY")),
+            "gemini": bool(os.getenv("GEMINI_API_KEY")),
+            "openrouter": bool(os.getenv("OPENROUTER_API_KEY")),
+            "database": bool(os.getenv("DATABASE_URL")),
+        },
+    }
+
+
+@app.get("/api/graph/mermaid")
+def get_mermaid_diagram():
+    return {"mermaid": get_supervisor_mermaid()}
+
+
+@app.get("/api/memory/workflows")
+def list_memory_workflows():
+    try:
+        return {"workflows": memory_service.list_workflows()}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.get("/api/memory/workflows/{request_id}")
+def get_memory_workflow_detail(request_id: str):
+    try:
+        detail = memory_service.get_workflow_detail(request_id)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+    if detail is None:
+        raise HTTPException(status_code=404, detail="Workflow not found")
+    return detail
+
+
+@app.post("/api/workflows/{request_id}/decision")
+def save_workflow_decision(request_id: str, body: DecisionRequest):
+    try:
+        saved = memory_service.save_decision(
+            request_id=request_id,
+            scenario_id=body.scenario_id,
+            decision=body.decision,
+            notes=body.notes,
+            user_query=body.user_query,
+            objective=body.objective,
+        )
+        return {"status": "saved", "decision": saved}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.post("/api/workflows/stream")
+async def stream_workflow(body: WorkflowRunRequest):
+    query = body.user_query.strip()
+    if not query:
+        raise HTTPException(status_code=400, detail="user_query cannot be empty.")
+
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
+
+    def push_event(event_type: str, data: dict[str, Any]) -> None:
+        loop.call_soon_threadsafe(queue.put_nowait, (event_type, data))
+
+    def worker() -> None:
+        try:
+            llm = get_llm()
+            resolver = None
+            manager = None
+            if body.use_memory:
+                resolver, manager = memory_service.get_resolver_and_manager(llm)
+
+            preview_engine = (
+                build_preview_optimization_engine()
+                if body.preview_scenarios
+                else None
+            )
+
+            push_event("workflow_started", {"user_query": query})
+
+            final_state: dict[str, Any] = {}
+            for node_name, node_update, merged_state in stream_supervisor(
+                llm=llm,
+                user_query=query,
+                optimization_engine=preview_engine,
+                memory_resolver=resolver,
+                memory_manager=manager,
+                on_task_event=lambda evt: push_event("task_event", evt),
+            ):
+                final_state = merged_state
+                push_event(
+                    "node_completed",
+                    {
+                        "node": node_name,
+                        "request_id": merged_state.get("request_id"),
+                        "update": _json_safe(node_update),
+                    },
+                )
+
+            # When Scenario Preview is explicitly enabled, ensure Optimization Deck
+            # always renders simulated scenarios even if the query omitted "optimize".
+            if (
+                body.preview_scenarios
+                and preview_engine is not None
+                and not final_state.get("optimization_results")
+                and final_state.get("request")
+            ):
+                req_dict = final_state["request"]
+                opt_input = OptimizationInput(
+                    request_id=final_state.get("request_id", ""),
+                    objective=req_dict.get("objective", query),
+                    constraints=req_dict.get("constraints", {}),
+                    decision_variables=req_dict.get("decision_variables", []),
+                    agent_results=build_optimization_input(
+                        request=type("R", (), {
+                            "objective": req_dict.get("objective", query),
+                            "constraints": req_dict.get("constraints", {}),
+                            "decision_variables": req_dict.get("decision_variables", []),
+                        })(),
+                        request_id=final_state.get("request_id", ""),
+                        agent_results=final_state.get("agent_results", {}),
+                        prediction_results=final_state.get("prediction_results", {}),
+                    ).agent_results,
+                    prediction_results=final_state.get("prediction_results", {}),
+                )
+                opt_output = preview_engine(opt_input)
+                final_state = {
+                    **final_state,
+                    "optimization_results": opt_output.model_dump(mode="json"),
+                    "scenarios": [s.model_dump(mode="json") for s in opt_output.scenarios],
+                    "pending_components": [
+                        c for c in final_state.get("pending_components", [])
+                        if c != "Optimization"
+                    ],
+                }
+                final_resp = aggregate_final_response(final_state)
+                final_state["final_response_data"] = final_resp.model_dump(mode="json")
+                final_state["final_response"] = (
+                    final_resp.executive_summary or final_resp.overview
+                )
+
+            push_event("workflow_completed", _json_safe(final_state))
+        except Exception as exc:
+            push_event("workflow_error", {"error": str(exc)})
+        finally:
+            loop.call_soon_threadsafe(queue.put_nowait, None)
+
+    threading.Thread(target=worker, daemon=True).start()
+
+    async def event_generator():
+        while True:
+            item = await queue.get()
+            if item is None:
+                break
+            event_type, data = item
+            yield _serialize_sse(event_type, data)
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )

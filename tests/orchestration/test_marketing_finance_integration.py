@@ -97,6 +97,7 @@ def test_marketing_and_finance_end_to_end_offline(monkeypatch):
     assert captured_available_agents["agents"] == {
         "MarketingAgent",
         "FinanceAgent",
+        "InventoryAgent",
     }
 
     # Both agents received time_period
@@ -195,12 +196,12 @@ def test_unimplemented_departments_recorded_as_pending(monkeypatch):
     assert captured_available_agents["agents"] == {
         "MarketingAgent",
         "FinanceAgent",
+        "InventoryAgent",
     }
-    assert state["pending_components"] == ["SalesAgent", "InventoryAgent"]
+    assert state["pending_components"] == ["SalesAgent"]
     assert state["final_response_data"]["workflow_status"] == "partial"
     assert state["final_response_data"]["pending_components"] == [
         "SalesAgent",
-        "InventoryAgent",
     ]
     assert len(state["final_response_data"]["department_summaries"]) == 2
     assert state["errors"] == []
@@ -346,3 +347,79 @@ def test_real_finance_and_marketing_agent_classes_integration(
     assert isinstance(harness_call_input.context["T1"], dict)
     assert harness_call_input.context["T1"]["agent_name"] == "FinanceAgent"
     assert harness_call_input.time_period == "2026-10-01 to 2026-12-31"
+
+
+def test_real_inventory_agent_integration_through_supervisor(monkeypatch):
+    import json
+    from unittest.mock import MagicMock
+    from langchain_core.messages import ToolMessage
+
+    try:
+        from app.agents.inventory.agent import InventoryAgent
+    except ImportError:
+        pytest.skip("InventoryAgent implementation not present on this branch")
+
+    from app.orchestration import agent_executor_registry as registry
+
+    supervisor_module = importlib.import_module(
+        "app.orchestration.run_supervisor"
+    )
+
+    fake_graph = MagicMock()
+    fake_graph.invoke.return_value = {
+        "messages": [
+            ToolMessage(
+                content=json.dumps({
+                    "record_count": 2,
+                    "results": [
+                        {"product_id": "PROD_001", "status": "stockout_risk"},
+                        {"product_id": "PROD_002", "status": "healthy"},
+                    ],
+                }),
+                name="stockout_detection_tool",
+                tool_call_id="call_inv_1",
+            )
+        ]
+    }
+    real_inventory_agent = InventoryAgent(graph=fake_graph)
+
+    monkeypatch.setattr(
+        registry,
+        "_get_inventory_agent",
+        lambda: real_inventory_agent,
+    )
+    monkeypatch.setattr(
+        supervisor_module,
+        "understand_request",
+        lambda llm, user_query: BusinessRequest(
+            user_query=user_query,
+            objective="Detect stockout risks.",
+            departments=["Inventory"],
+        ),
+    )
+    monkeypatch.setattr(
+        supervisor_module,
+        "create_execution_plan",
+        lambda llm, request, available_agents=None: [
+            Task(
+                task_id="I1",
+                description="Detect current and upcoming stockout risks.",
+                required_capability="stockout_detection",
+                dependencies=[],
+            )
+        ],
+    )
+
+    state = run_supervisor(
+        llm=object(),
+        user_query="Check stockout risks across warehouses.",
+    )
+
+    assert state["errors"] == []
+    assert state["final_response_data"]["workflow_status"] == "completed"
+    summaries = state["final_response_data"]["department_summaries"]
+    assert len(summaries) == 1
+    assert summaries[0]["agent_name"] == "InventoryAgent"
+    assert summaries[0]["task_id"] == "I1"
+    assert summaries[0]["status"] == "completed"
+    assert summaries[0]["metrics"]["record_count"] == 2

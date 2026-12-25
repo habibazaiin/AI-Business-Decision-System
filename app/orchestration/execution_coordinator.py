@@ -1,6 +1,6 @@
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Optional, Any
+from typing import Callable, Optional, Any
 
 from app.contracts.supervisor_schemas import BusinessRequest, Task
 from app.contracts.workflow_state import BusinessState
@@ -9,6 +9,18 @@ from app.contracts.agent_output import AgentOutput
 from app.orchestration.input_builder import build_agent_input
 from app.orchestration.agent_executor_registry import get_agent_executor
 from app.orchestration.request_understanding import _compact_memory_context
+
+
+def _emit_task_event(
+    callback: Callable[[dict[str, Any]], None] | None,
+    payload: dict[str, Any],
+) -> None:
+    if callback is None:
+        return
+    try:
+        callback(payload)
+    except Exception:
+        pass
 
 
 def _compact_memory_for_agent(memory_context: dict) -> dict:
@@ -56,6 +68,7 @@ def _mark_blocked_tasks(
     failed: set[str],
     blocked: set[str],
     state: Optional[BusinessState],
+    on_task_event: Callable[[dict[str, Any]], None] | None = None,
 ):
     """
     Mark tasks as blocked when one or more dependencies
@@ -85,6 +98,15 @@ def _mark_blocked_tasks(
         blocked.add(task_id)
 
         _update_task_state(task, state)
+        _emit_task_event(
+            on_task_event,
+            {
+                "event": "task_blocked",
+                "task_id": task_id,
+                "agent_name": task.assigned_agent,
+                "dependencies": dependencies,
+            },
+        )
 
         _add_error(
             state,
@@ -153,7 +175,8 @@ def execute_tasks(
     request: BusinessRequest,
     request_id: str,
     max_workers: int = 4,
-    state: Optional[BusinessState] = None
+    state: Optional[BusinessState] = None,
+    on_task_event: Callable[[dict[str, Any]], None] | None = None,
 ):
 
     if max_workers < 1:
@@ -204,6 +227,7 @@ def execute_tasks(
                 failed=failed,
                 blocked=blocked,
                 state=state,
+                on_task_event=on_task_event,
             ):
                 pass
 
@@ -257,6 +281,16 @@ def execute_tasks(
 
                 task.status = "running"
                 _update_task_state(task, state)
+                _emit_task_event(
+                    on_task_event,
+                    {
+                        "event": "task_started",
+                        "task_id": task.task_id,
+                        "agent_name": task.assigned_agent,
+                        "capability": task.required_capability,
+                        "dependencies": task.dependencies,
+                    },
+                )
 
                 future = executor.submit(
                     execute_task,
@@ -290,6 +324,16 @@ def execute_tasks(
                         )[task.task_id] = result
 
                     _update_task_state(task, state)
+                    _emit_task_event(
+                        on_task_event,
+                        {
+                            "event": "task_completed",
+                            "task_id": task.task_id,
+                            "agent_name": task.assigned_agent,
+                            "status": result.status,
+                            "summary": result.summary,
+                        },
+                    )
 
                 except Exception as error:
 
@@ -299,6 +343,15 @@ def execute_tasks(
                     del pending[task.task_id]
 
                     _update_task_state(task, state)
+                    _emit_task_event(
+                        on_task_event,
+                        {
+                            "event": "task_failed",
+                            "task_id": task.task_id,
+                            "agent_name": task.assigned_agent,
+                            "error": str(error),
+                        },
+                    )
 
                     error_message = (
                         f"Execution failed for task "

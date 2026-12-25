@@ -1,4 +1,4 @@
-# AI Business Decision System — E-Commerce Inventory & Profit Optimization
+# BASEER (بصير) — AI Business Decision System (E-Commerce Inventory & Profit Optimization)
 
 An AI-powered **Business Decision Support and Optimization System** designed for an e-commerce retail company. Instead of producing disconnected department reports, the system coordinates domain-specific agents, machine learning demand forecasting, and operations research (OR) optimization to generate actionable, constraint-aware business scenarios.
 

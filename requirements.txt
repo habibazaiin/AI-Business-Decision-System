@@ -13,3 +13,5 @@ langchain-google-genai
 langgraph
 qdrant-client
 sentence-transformers
+fastapi
+uvicorn[standard]
