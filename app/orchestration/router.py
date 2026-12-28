@@ -1,4 +1,3 @@
-from typing import Optional
 from app.contracts.supervisor_schemas import Task
 from app.orchestration.agent_capability_registry import AGENT_REGISTRY
 

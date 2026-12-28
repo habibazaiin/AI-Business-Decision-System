@@ -1,5 +1,5 @@
 
-from app.orchestration.llm_config import get_llm
+# from app.orchestration.llm_config import get_llm
 from app.orchestration.run_supervisor import run_supervisor
 
 from app.contracts.prediction_contracts import (
@@ -12,9 +12,10 @@ from app.contracts.optimization_contracts import (
     OptimizationOutput,
     Scenario,
 )
+from tests.orchestration.conftest import offline_supervisor
 
 
-def test_mock_integration():
+def test_mock_integration( offline_supervisor):
 
     execution_log = []
 
@@ -102,7 +103,7 @@ def test_mock_integration():
     # 3. Run Supervisor
     # ==========================================
 
-    llm = get_llm()
+    llm = offline_supervisor
 
     state = run_supervisor(
         llm=llm,

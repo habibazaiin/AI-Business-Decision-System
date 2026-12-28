@@ -7,8 +7,8 @@ AGENT_REGISTRY = {
             "best_selling_low_selling_product_identification",
             "sales_growth_analysis",
             "customer_purchase_analysis",
-            "demand_forecasting",
             "sales_trend_seasonality_analysis",
+            "demand_forecasting",
         ]
     },
     "MarketingAgent": {
