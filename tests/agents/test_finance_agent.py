@@ -20,7 +20,7 @@ from app.agents.finance.analytics import (
 )
 from app.agents.finance.tools import FINANCE_TOOL_SCHEMAS, build_finance_tool_executor
 from app.contracts.agent_input import AgentInput
-from app.contracts.agent_output import Finding, Recommendation
+from app.contracts.agent_output import AgentOutput, Finding, Recommendation
 from app.contracts.optimization_contracts import OptimizationOutput, Scenario
 from app.contracts.prediction_contracts import PredictionOutput
 from app.contracts.supervisor_schemas import BusinessRequest, Task
@@ -661,7 +661,7 @@ def test_12_orchestrator_dag_execution_with_upstream_dependency_and_post_process
 ):
     """
     End-to-end Orchestrator integration test:
-    SalesAgent (placeholder) -> FinanceAgent (PostgreSQL path mocked) -> Prediction -> Optimization.
+    SalesAgent (mocked) -> FinanceAgent (PostgreSQL path mocked) -> Prediction -> Optimization.
     """
     monkeypatch.setattr(
         "app.agents.finance.agent.load_finance_dataframe",
@@ -681,10 +681,20 @@ def test_12_orchestrator_dag_execution_with_upstream_dependency_and_post_process
     )
 
     real_finance_agent = FinanceAgent(use_llm=False)
+    executors = __import__(
+        "app.orchestration.agent_executor_registry", fromlist=["AGENT_EXECUTORS"]
+    ).AGENT_EXECUTORS
+    monkeypatch.setitem(executors, "FinanceAgent", real_finance_agent.run)
     monkeypatch.setitem(
-        __import__("app.orchestration.agent_executor_registry", fromlist=["AGENT_EXECUTORS"]).AGENT_EXECUTORS,
-        "FinanceAgent",
-        real_finance_agent.run,
+        executors,
+        "SalesAgent",
+        lambda agent_input: AgentOutput(
+            request_id=agent_input.request_id,
+            task_id=agent_input.task_id,
+            agent_name=agent_input.agent_name,
+            status="completed",
+            summary=f"Mock sales analysis for {agent_input.task_description}",
+        ),
     )
 
     request = BusinessRequest(
