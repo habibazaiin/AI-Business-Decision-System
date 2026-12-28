@@ -28,6 +28,26 @@ interface DepartmentInsightsProps {
   rawAgentResults?: Record<string, any>;
 }
 
+export function sanitizeDiagnosticText(text: string): string {
+  const raw = String(text ?? "").trim();
+  if (!raw) return "";
+
+  let cleaned = raw
+    .replace(/Execution failed on sql '[\s\S]*?':\s*/gi, "")
+    .replace(/\[SQL:\s*[\s\S]*?\]/gi, "")
+    .replace(/\[SQL:\s*[\s\S]*$/gi, "")
+    .replace(/\[parameters:\s*[\s\S]*?\]/gi, "")
+    .replace(/\(Background on this error at:[^)]*\)/gi, "")
+    .replace(/(Tool execution failed:\s*){2,}/gi, "Tool execution failed: ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!cleaned) {
+    return raw.length > 300 ? `${raw.slice(0, 297).trimEnd()}...` : raw;
+  }
+  return cleaned;
+}
+
 function fmtCurrency(val: number): string {
   if (Math.abs(val) >= 1_000_000) return `${(val / 1_000_000).toFixed(2)}M`;
   if (Math.abs(val) >= 1_000) return `${(val / 1_000).toFixed(1)}K`;
@@ -419,7 +439,15 @@ export function DepartmentInsights({
             <div>
               <div className="flex items-center gap-2 mb-1.5">
                 <h4 className="font-bold text-sm">{active.agent_name}</h4>
-                <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400">
+                <span
+                  className={`text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full ${
+                    active.status === "completed"
+                      ? "bg-emerald-500/15 text-emerald-400"
+                      : active.status === "partial"
+                      ? "bg-amber-500/15 text-amber-400"
+                      : "bg-rose-500/15 text-rose-400"
+                  }`}
+                >
                   {active.status}
                 </span>
               </div>
@@ -520,7 +548,7 @@ export function DepartmentInsights({
                       className="text-xs px-3 py-2 rounded-lg border border-rose-500/20 bg-rose-500/5"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      {risk}
+                      {sanitizeDiagnosticText(risk)}
                     </li>
                   ))}
                 </ul>

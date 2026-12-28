@@ -418,3 +418,86 @@ def test_extract_historical_data_reads_monthly_trends_from_metrics():
         {"month": "2026-10", "revenue": 10000},
         {"month": "2026-11", "revenue": 12000},
     ]
+
+
+def test_build_agent_input_injects_start_and_end_date_for_all_agents():
+    cases = [
+        ("FinanceAgent", "Q4 2026", "2026-10-01", "2026-12-31"),
+        ("MarketingAgent", "2026-10-01 to 2026-12-31", "2026-10-01", "2026-12-31"),
+        ("InventoryAgent", "2026-11", "2026-11-01", "2026-11-30"),
+        ("SalesAgent", "2026", "2026-01-01", "2026-12-31"),
+    ]
+
+    for agent_name, time_period, expected_start, expected_end in cases:
+        task = Task(
+            task_id=f"T-{agent_name}",
+            description=f"Analyze metrics for {agent_name}.",
+            required_capability="revenue_analysis",
+            assigned_agent=agent_name,
+        )
+        request = BusinessRequest(
+            user_query="Analyze business performance.",
+            objective="Evaluate period metrics.",
+            time_period=time_period,
+        )
+        original_context = {"custom_key": "value"}
+
+        result = build_agent_input(
+            task=task,
+            request=request,
+            request_id="test-dates-001",
+            context=original_context,
+        )
+
+        assert result.context["start_date"] == expected_start
+        assert result.context["end_date"] == expected_end
+        assert result.context["custom_key"] == "value"
+        assert "start_date" not in original_context
+        assert "end_date" not in original_context
+
+
+def test_build_agent_input_preserves_explicit_start_and_end_date():
+    task = Task(
+        task_id="T1",
+        description="Analyze Q4 finances.",
+        required_capability="revenue_analysis",
+        assigned_agent="FinanceAgent",
+    )
+    request = BusinessRequest(
+        user_query="Analyze Q4 2026 finances.",
+        objective="Evaluate finances.",
+        time_period="Q4 2026",
+    )
+    context = {"start_date": "2026-11-01", "end_date": "2026-11-15"}
+
+    result = build_agent_input(
+        task=task,
+        request=request,
+        request_id="test-dates-002",
+        context=context,
+    )
+
+    assert result.context["start_date"] == "2026-11-01"
+    assert result.context["end_date"] == "2026-11-15"
+
+
+def test_build_agent_input_omits_dates_when_unspecified():
+    task = Task(
+        task_id="T1",
+        description="Analyze campaigns.",
+        required_capability="campaign_performance_analysis",
+        assigned_agent="MarketingAgent",
+    )
+    request = BusinessRequest(
+        user_query="Analyze marketing campaigns.",
+        objective="Evaluate campaign ROAS.",
+    )
+
+    result = build_agent_input(
+        task=task,
+        request=request,
+        request_id="test-dates-003",
+    )
+
+    assert "start_date" not in result.context
+    assert "end_date" not in result.context

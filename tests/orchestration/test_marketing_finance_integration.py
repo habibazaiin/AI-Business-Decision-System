@@ -98,6 +98,7 @@ def test_marketing_and_finance_end_to_end_offline(monkeypatch):
         "MarketingAgent",
         "FinanceAgent",
         "InventoryAgent",
+        "SalesAgent",
     }
 
     # Both agents received time_period
@@ -172,6 +173,11 @@ def test_unimplemented_departments_recorded_as_pending(monkeypatch):
 
         return executor
 
+    monkeypatch.setattr(
+        supervisor_module,
+        "get_implemented_agents",
+        lambda: {"MarketingAgent", "FinanceAgent", "InventoryAgent"},
+    )
     monkeypatch.setattr(
         supervisor_module,
         "understand_request",
@@ -311,6 +317,11 @@ def test_real_finance_and_marketing_agent_classes_integration(
 
     monkeypatch.setattr(
         supervisor_module,
+        "get_implemented_agents",
+        lambda: {"MarketingAgent", "FinanceAgent", "InventoryAgent"},
+    )
+    monkeypatch.setattr(
+        supervisor_module,
         "understand_request",
         mock_understand_request,
     )
@@ -423,3 +434,90 @@ def test_real_inventory_agent_integration_through_supervisor(monkeypatch):
     assert summaries[0]["task_id"] == "I1"
     assert summaries[0]["status"] == "completed"
     assert summaries[0]["metrics"]["record_count"] == 2
+
+
+def test_real_sales_agent_integration_through_supervisor(monkeypatch):
+    import json
+
+    try:
+        from app.agents.sales import agent as sales_agent_module
+        from app.agents.sales.agent import SalesAgent
+    except ImportError:
+        pytest.skip("SalesAgent implementation not present on this branch")
+
+    from app.orchestration import agent_executor_registry as registry
+
+    supervisor_module = importlib.import_module(
+        "app.orchestration.run_supervisor"
+    )
+
+    captured_dates = {}
+
+    def fake_sales_performance_tool(
+        start_date=None,
+        end_date=None,
+        order_status="completed",
+        engine=None,
+    ):
+        captured_dates["start_date"] = start_date
+        captured_dates["end_date"] = end_date
+        return json.dumps({
+            "total_orders": 120,
+            "net_revenue": 450000.0,
+            "avg_order_value": 3750.0,
+            "discount_rate_pct": 5.2,
+        })
+
+    monkeypatch.setattr(
+        sales_agent_module,
+        "sales_performance_tool",
+        fake_sales_performance_tool,
+    )
+
+    real_sales_agent = SalesAgent(engine=object())
+
+    monkeypatch.setattr(
+        registry,
+        "_get_sales_agent",
+        lambda: real_sales_agent,
+    )
+    monkeypatch.setattr(
+        supervisor_module,
+        "understand_request",
+        lambda llm, user_query: BusinessRequest(
+            user_query=user_query,
+            objective="Evaluate Q4 2026 sales KPIs.",
+            time_period="Q4 2026",
+            departments=["Sales"],
+        ),
+    )
+    monkeypatch.setattr(
+        supervisor_module,
+        "create_execution_plan",
+        lambda llm, request, available_agents=None: [
+            Task(
+                task_id="S1",
+                description="Analyze Q4 2026 sales performance.",
+                required_capability="sales_performance_analysis",
+                dependencies=[],
+            )
+        ],
+    )
+
+    state = run_supervisor(
+        llm=object(),
+        user_query="Analyze Q4 2026 sales performance and compare marketing channels",
+    )
+
+    assert state["errors"] == []
+    assert captured_dates == {
+        "start_date": "2026-10-01",
+        "end_date": "2026-12-31",
+    }
+    assert state["final_response_data"]["workflow_status"] == "completed"
+    summaries = state["final_response_data"]["department_summaries"]
+    assert len(summaries) == 1
+    assert summaries[0]["agent_name"] == "SalesAgent"
+    assert summaries[0]["task_id"] == "S1"
+    assert summaries[0]["status"] == "completed"
+    assert "450000.0" in summaries[0]["summary"]

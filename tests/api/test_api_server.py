@@ -32,6 +32,7 @@ def test_health_endpoint():
         "FinanceAgent",
         "MarketingAgent",
         "InventoryAgent",
+        "SalesAgent",
     }
     assert "groq" in body["env_status"]
     assert "database" in body["env_status"]

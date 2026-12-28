@@ -21,7 +21,10 @@ import {
   submitDecision,
 } from "./api";
 import { AgentExecutionCanvas } from "./components/AgentExecutionCanvas";
-import { DepartmentInsights } from "./components/DepartmentInsights";
+import {
+  DepartmentInsights,
+  sanitizeDiagnosticText,
+} from "./components/DepartmentInsights";
 import { GraphTopologyView } from "./components/GraphTopologyView";
 import { ScenarioDeck } from "./components/ScenarioDeck";
 import { Sidebar } from "./components/Sidebar";
@@ -57,7 +60,7 @@ const QUICK_PROMPTS = [
     text: "Check our warehouse capacity and stockout risks, analyze Q4 2026 financial profitability, and compare marketing channel performance",
   },
   {
-    label: "Full Company (Sales Pending)",
+    label: "All 4 Agents: Full Company",
     text: "Analyze Q4 2026 performance across finance, marketing, sales, and inventory",
   },
 ];
@@ -498,7 +501,7 @@ export default function App() {
               {errors.map((err, i) => (
                 <div key={i} className="flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{err}</span>
+                  <span>{sanitizeDiagnosticText(err)}</span>
                 </div>
               ))}
             </div>
@@ -561,6 +564,7 @@ export default function App() {
                       "FinanceAgent",
                       "MarketingAgent",
                       "InventoryAgent",
+                      "SalesAgent",
                     ]
                   }
                   pendingComponents={pendingComponents}
