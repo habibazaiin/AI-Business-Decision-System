@@ -1,23 +1,32 @@
-
 import os
-
 from dotenv import load_dotenv
-from langchain_groq import ChatGroq
 
 load_dotenv()
 
 
 def get_llm():
+    provider = os.getenv("LLM_PROVIDER", "").strip().lower()
+    gemini_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+    groq_key = os.getenv("GROQ_API_KEY")
 
-    api_key = os.getenv("GROQ_API_KEY")
+    if provider == "gemini" or (not provider and gemini_key):
+        if not gemini_key:
+            raise ValueError("GEMINI_API_KEY is missing.")
+        from langchain_google_genai import ChatGoogleGenerativeAI
 
-    if not api_key:
-        raise ValueError("GROQ_API_KEY is missing.")
+        return ChatGoogleGenerativeAI(
+            model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
+            temperature=0,
+            google_api_key=gemini_key,
+        )
 
-    llm = ChatGroq(
-        model="openai/gpt-oss-120b",
+    if not groq_key:
+        raise ValueError("GROQ_API_KEY or GEMINI_API_KEY is missing.")
+
+    from langchain_groq import ChatGroq
+
+    return ChatGroq(
+        model=os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
         temperature=0,
-        api_key=api_key
+        api_key=groq_key,
     )
-
-    return llm

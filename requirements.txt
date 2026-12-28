@@ -4,4 +4,5 @@ pydantic>=2.0.0
 sqlalchemy>=2.0.0
 psycopg2-binary
 python-dotenv
-pytest
+groq
+pytestgroq
