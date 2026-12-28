@@ -53,8 +53,11 @@ MARKETING_TOOLS: dict[str, ToolDefinition] = {
     "evaluate_marketing_campaigns": ToolDefinition(
         name="evaluate_marketing_campaigns",
         description=(
-            "Evaluate and rank marketing campaigns to identify "
-            "strong and underperforming campaigns."
+            "Evaluate and rank all marketing campaigns, or campaigns "
+            "within an optional date range or marketing channel. "
+            "This tool does NOT accept campaign_id. "
+            "For campaign-specific analysis, use get_campaign_performance "
+            "and pass the campaign_id there."
         ),
         function=tools.evaluate_marketing_campaigns,
         input_schema=CampaignEffectivenessInput,

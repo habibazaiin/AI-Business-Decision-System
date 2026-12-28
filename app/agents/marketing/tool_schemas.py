@@ -60,7 +60,11 @@ class CampaignEffectivenessInput(DateRangeSchema):
     channel: Optional[str] = Field(
         default=None,
         min_length=1,
-        description="Optional channel filter to evaluate campaigns within one channel.",
+        description=(
+            "Optional marketing channel filter. "
+            "This tool evaluates multiple campaigns and does not "
+            "support filtering by campaign_id."
+        ),
     )
 
 
