@@ -132,7 +132,7 @@ export function ScenarioDeck({
               Optimization Scenarios & Executive Approval
             </h2>
             {isPreview && (
-              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30">
+              <span className="text-[13.5px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30">
                 Simulated Preview
               </span>
             )}
@@ -154,7 +154,7 @@ export function ScenarioDeck({
                 {existingDecision.decision.replace("_", " ")}
               </div>
               <div
-                className="text-[10px] font-mono-num"
+                className="text-[13.5px] font-mono-num"
                 style={{ color: "var(--text-secondary)" }}
               >
                 {existingDecision.scenario_id}
@@ -197,13 +197,13 @@ export function ScenarioDeck({
               {/* Badges Row */}
               <div className="flex items-center justify-between gap-2 mb-3">
                 {isRecommended ? (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/35">
+                  <span className="inline-flex items-center gap-1 text-[13.5px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/35">
                     <Star className="w-3 h-3 fill-emerald-400" />
                     Recommended
                   </span>
                 ) : (
                   <span
-                    className="text-[10px] font-mono-num uppercase tracking-wider"
+                    className="text-[13.5px] font-mono-num uppercase tracking-wider"
                     style={{ color: "var(--text-muted)" }}
                   >
                     {scenario.scenario_id}
@@ -211,12 +211,12 @@ export function ScenarioDeck({
                 )}
 
                 {scenario.feasible ? (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/12 text-emerald-400">
+                  <span className="inline-flex items-center gap-1 text-[13.5px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/12 text-emerald-400">
                     <CheckCircle2 className="w-3 h-3" />
                     Feasible
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-400">
+                  <span className="inline-flex items-center gap-1 text-[13.5px] font-semibold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-400">
                     <XCircle className="w-3 h-3" />
                     Infeasible
                   </span>
@@ -235,7 +235,7 @@ export function ScenarioDeck({
               <div className="mt-4 p-3.5 rounded-xl surface-elevated flex items-end justify-between">
                 <div>
                   <div
-                    className="text-[10px] uppercase tracking-wider font-semibold"
+                    className="text-[13.5px] uppercase tracking-wider font-semibold"
                     style={{ color: "var(--text-muted)" }}
                   >
                     Projected Profit
@@ -262,7 +262,7 @@ export function ScenarioDeck({
               <div className="grid grid-cols-3 gap-2 mt-3 text-center">
                 <div className="surface-elevated rounded-lg py-2 px-1">
                   <div
-                    className="text-[10px]"
+                    className="text-[13.5px]"
                     style={{ color: "var(--text-muted)" }}
                   >
                     ROI
@@ -273,7 +273,7 @@ export function ScenarioDeck({
                 </div>
                 <div className="surface-elevated rounded-lg py-2 px-1">
                   <div
-                    className="text-[10px]"
+                    className="text-[13.5px]"
                     style={{ color: "var(--text-muted)" }}
                   >
                     Margin
@@ -284,7 +284,7 @@ export function ScenarioDeck({
                 </div>
                 <div className="surface-elevated rounded-lg py-2 px-1">
                   <div
-                    className="text-[10px]"
+                    className="text-[13.5px]"
                     style={{ color: "var(--text-muted)" }}
                   >
                     Risk
@@ -306,7 +306,7 @@ export function ScenarioDeck({
               {/* Decision Allocation Bars */}
               <div className="mt-4 space-y-2">
                 <div
-                  className="text-[10px] font-semibold uppercase tracking-wider"
+                  className="text-[13.5px] font-semibold uppercase tracking-wider"
                   style={{ color: "var(--text-muted)" }}
                 >
                   Decision Variables
@@ -320,7 +320,7 @@ export function ScenarioDeck({
                       : 50;
                     return (
                       <div key={key}>
-                        <div className="flex justify-between text-[11px] mb-1">
+                        <div className="flex justify-between text-[15px] mb-1">
                           <span style={{ color: "var(--text-secondary)" }}>
                             {prettyKey(key)}
                           </span>
@@ -354,7 +354,7 @@ export function ScenarioDeck({
               {/* Constraint Verification Matrix */}
               <div className="mt-4 pt-3 border-t" style={{ borderColor: "var(--border-subtle)" }}>
                 <div
-                  className="text-[10px] font-semibold uppercase tracking-wider mb-2"
+                  className="text-[13.5px] font-semibold uppercase tracking-wider mb-2"
                   style={{ color: "var(--text-muted)" }}
                 >
                   Constraints Check
@@ -364,7 +364,7 @@ export function ScenarioDeck({
                     ([cKey, ok]) => (
                       <span
                         key={cKey}
-                        className={`inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-md ${
+                        className={`inline-flex items-center gap-1 text-[13.5px] font-medium px-2 py-0.5 rounded-md ${
                           ok
                             ? "bg-emerald-500/12 text-emerald-400"
                             : "bg-rose-500/15 text-rose-400"
@@ -385,7 +385,7 @@ export function ScenarioDeck({
               {/* Infeasibility Warning */}
               {!scenario.feasible &&
                 scenario.infeasibility_reasons?.length > 0 && (
-                  <div className="mt-3 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/25 text-[11px] text-rose-300 space-y-1">
+                  <div className="mt-3 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/25 text-[15px] text-rose-300 space-y-1">
                     {scenario.infeasibility_reasons.map((reason, rIdx) => (
                       <div key={rIdx} className="flex items-start gap-1.5">
                         <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5" />
@@ -439,10 +439,10 @@ export function ScenarioDeck({
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" />
-                <XAxis dataKey="name" tick={{ fill: "#94a3b8", fontSize: 12 }} />
+                <XAxis dataKey="name" tick={{ fill: "#94a3b8", fontSize: 14 }} />
                 <YAxis
                   tickFormatter={fmtCompact}
-                  tick={{ fill: "#94a3b8", fontSize: 11 }}
+                  tick={{ fill: "#94a3b8", fontSize: 14 }}
                 />
                 <Tooltip
                   formatter={(v: number) => `${v.toLocaleString()} EGP`}
@@ -450,10 +450,10 @@ export function ScenarioDeck({
                     backgroundColor: "var(--bg-surface-elevated)",
                     border: "1px solid var(--border-strong)",
                     borderRadius: "12px",
-                    fontSize: "12px",
+                    fontSize: "14.5px",
                   }}
                 />
-                <Legend wrapperStyle={{ fontSize: "12px" }} />
+                <Legend wrapperStyle={{ fontSize: "14.5px" }} />
                 <Bar dataKey="Profit" fill="#10b981" radius={[8, 8, 0, 0]} />
                 <Bar dataKey="Budget" fill="#6366f1" radius={[8, 8, 0, 0]} />
               </BarChart>

@@ -1,5 +1,20 @@
 @import "tailwindcss";
 
+@theme {
+  --text-xs: 0.96875rem;
+  --text-xs--line-height: 1.45rem;
+  --text-sm: 1.0625rem;
+  --text-sm--line-height: 1.55rem;
+  --text-base: 1.15625rem;
+  --text-base--line-height: 1.7rem;
+  --text-lg: 1.3rem;
+  --text-lg--line-height: 1.85rem;
+  --text-xl: 1.55rem;
+  --text-xl--line-height: 2.05rem;
+  --text-2xl: 1.8rem;
+  --text-2xl--line-height: 2.3rem;
+}
+
 :root,
 html[data-theme="dark"] {
   --bg-app: #07090f;
@@ -10,8 +25,8 @@ html[data-theme="dark"] {
   --border-subtle: rgba(148, 163, 184, 0.14);
   --border-strong: rgba(148, 163, 184, 0.28);
   --text-primary: #f1f5f9;
-  --text-secondary: #94a3b8;
-  --text-muted: #64748b;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
   --accent-indigo: #6366f1;
   --accent-emerald: #10b981;
   --accent-violet: #8b5cf6;
@@ -32,7 +47,7 @@ html[data-theme="light"] {
   --border-strong: rgba(15, 23, 42, 0.18);
   --text-primary: #0f172a;
   --text-secondary: #475569;
-  --text-muted: #64748b;
+  --text-muted: #475569;
   --accent-indigo: #4f46e5;
   --accent-emerald: #059669;
   --accent-violet: #7c3aed;
@@ -49,6 +64,8 @@ html[data-theme="light"] {
 
 body {
   margin: 0;
+  font-size: 17px;
+  line-height: 1.55;
   font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   background-color: var(--bg-app);
   color: var(--text-primary);

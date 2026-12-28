@@ -35,7 +35,7 @@ export function GraphTopologyView({
 
         <div className="flex flex-col items-center gap-2">
           <div
-            className="px-4 py-1.5 rounded-full text-[11px] font-mono-num border"
+            className="px-4 py-1.5 rounded-full text-[15px] font-mono-num border"
             style={{ borderColor: "var(--border-strong)", color: "var(--text-muted)" }}
           >
             __start__
@@ -72,7 +72,7 @@ export function GraphTopologyView({
                   <span className="font-mono-num">{node.id}</span>
                   {conditional && (
                     <span
-                      className="text-[9px] uppercase px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400"
+                      className="text-[13.5px] uppercase px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400"
                       title="Short-circuits to aggregate_response on failure"
                     >
                       cond
@@ -90,7 +90,7 @@ export function GraphTopologyView({
                       }}
                     />
                     <div
-                      className="px-4 py-1.5 rounded-full text-[11px] font-mono-num border"
+                      className="px-4 py-1.5 rounded-full text-[15px] font-mono-num border"
                       style={{
                         borderColor: "var(--border-strong)",
                         color: "var(--text-muted)",

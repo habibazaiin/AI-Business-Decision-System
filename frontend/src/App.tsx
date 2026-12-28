@@ -369,7 +369,7 @@ export default function App() {
             </div>
             {finalData && (
               <span
-                className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
+                className={`text-[13.5px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
                   finalData.workflow_status === "completed"
                     ? "bg-emerald-500/15 text-emerald-400"
                     : finalData.workflow_status === "partial"
@@ -476,7 +476,7 @@ export default function App() {
             {/* Quick Example Chips */}
             <div className="flex flex-wrap items-center gap-2 mt-3">
               <span
-                className="text-[11px] font-medium"
+                className="text-[15px] font-medium"
                 style={{ color: "var(--text-muted)" }}
               >
                 Try:
@@ -486,7 +486,7 @@ export default function App() {
                   key={qp.label}
                   onClick={() => handleRunQuery(qp.text)}
                   disabled={isRunning}
-                  className="text-[11px] font-medium px-2.5 py-1 rounded-full surface-elevated hover:border-indigo-400/50 transition cursor-pointer disabled:opacity-40"
+                  className="text-[15px] font-medium px-2.5 py-1 rounded-full surface-elevated hover:border-indigo-400/50 transition cursor-pointer disabled:opacity-40"
                   style={{ color: "var(--text-secondary)" }}
                 >
                   {qp.label}
@@ -529,7 +529,7 @@ export default function App() {
                   <Icon className="w-3.5 h-3.5" />
                   {tab.label}
                   {tab.badge && (
-                    <span className="font-mono-num text-[10px] px-1.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-400">
+                    <span className="font-mono-num text-[13.5px] px-1.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-400">
                       {tab.badge}
                     </span>
                   )}

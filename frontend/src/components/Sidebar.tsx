@@ -73,7 +73,7 @@ export function Sidebar({
 
   return (
     <aside
-      className="w-76 shrink-0 flex flex-col h-screen sticky top-0 border-r"
+      className="w-84 shrink-0 flex flex-col h-screen sticky top-0 border-r"
       style={{
         backgroundColor: "var(--bg-sidebar)",
         borderColor: "var(--border-subtle)",
@@ -92,7 +92,7 @@ export function Sidebar({
             <span className="font-bold tracking-tight text-base">BASEER</span>
             <span
               dir="rtl"
-              className="text-[11px] font-bold px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-400"
+              className="text-[15px] font-bold px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-400"
               style={{ fontFamily: "'Cairo', sans-serif" }}
             >
               بصير
@@ -121,7 +121,7 @@ export function Sidebar({
       {/* Agent Readiness */}
       <div className="px-4 pb-3">
         <div
-          className="text-[10px] font-semibold uppercase tracking-wider mb-2 px-1"
+          className="text-[13.5px] font-semibold uppercase tracking-wider mb-2 px-1"
           style={{ color: "var(--text-muted)" }}
         >
           Department Agents
@@ -142,12 +142,12 @@ export function Sidebar({
                 />
                 <span className="font-medium truncate">{chip.label}</span>
                 {online ? (
-                  <span className="ml-auto text-[10px] text-emerald-400 font-mono-num">
+                  <span className="ml-auto text-[13.5px] text-emerald-400 font-mono-num">
                     ON
                   </span>
                 ) : (
                   <span
-                    className="ml-auto text-[10px] font-mono-num"
+                    className="ml-auto text-[13.5px] font-mono-num"
                     style={{ color: "var(--text-muted)" }}
                   >
                     ...
@@ -165,7 +165,7 @@ export function Sidebar({
         style={{ borderColor: "var(--border-subtle)" }}
       >
         <div
-          className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider"
+          className="flex items-center gap-1.5 text-[15px] font-semibold uppercase tracking-wider"
           style={{ color: "var(--text-muted)" }}
         >
           <Inbox className="w-3.5 h-3.5" />
@@ -234,7 +234,7 @@ export function Sidebar({
                     {item.user_query || item.objective || item.request_id}
                   </p>
                   <span
-                    className="text-[10px] shrink-0 font-mono-num"
+                    className="text-[13.5px] shrink-0 font-mono-num"
                     style={{ color: "var(--text-muted)" }}
                   >
                     {formatDate(item.created_at)}
@@ -253,7 +253,7 @@ export function Sidebar({
                       />
                     ))}
                     <span
-                      className="text-[10px] ml-1"
+                      className="text-[13.5px] ml-1"
                       style={{ color: "var(--text-muted)" }}
                     >
                       {item.records_count} rec
@@ -261,27 +261,27 @@ export function Sidebar({
                   </div>
 
                   {item.decision_status === "approved" ? (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400">
+                    <span className="inline-flex items-center gap-1 text-[13.5px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400">
                       <CheckCircle2 className="w-2.5 h-2.5" />
                       Approved
                     </span>
                   ) : item.decision_status === "revision_requested" ? (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-400">
+                    <span className="inline-flex items-center gap-1 text-[13.5px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-400">
                       <AlertTriangle className="w-2.5 h-2.5" />
                       Revision
                     </span>
                   ) : item.decision_status === "rejected" ? (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-rose-500/15 text-rose-400">
+                    <span className="inline-flex items-center gap-1 text-[13.5px] font-semibold px-1.5 py-0.5 rounded-full bg-rose-500/15 text-rose-400">
                       <XCircle className="w-2.5 h-2.5" />
                       Rejected
                     </span>
                   ) : item.workflow_status === "partial" ? (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-amber-500/10 text-amber-400">
+                    <span className="inline-flex items-center gap-1 text-[13.5px] font-medium px-1.5 py-0.5 rounded-full bg-amber-500/10 text-amber-400">
                       <Clock className="w-2.5 h-2.5" />
                       Partial
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-400">
+                    <span className="inline-flex items-center gap-1 text-[13.5px] font-medium px-1.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-400">
                       {item.workflow_status}
                     </span>
                   )}

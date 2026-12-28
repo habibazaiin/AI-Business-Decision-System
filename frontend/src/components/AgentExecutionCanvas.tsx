@@ -105,21 +105,21 @@ function StatusBadge({ status }: { status: TaskItem["status"] }) {
   switch (status) {
     case "running":
       return (
-        <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-400">
+        <span className="inline-flex items-center gap-1 text-[13.5px] font-semibold px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-400">
           <Loader2 className="w-2.5 h-2.5 animate-spin" />
           Running
         </span>
       );
     case "completed":
       return (
-        <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400">
+        <span className="inline-flex items-center gap-1 text-[13.5px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400">
           <CheckCircle2 className="w-2.5 h-2.5" />
           Completed
         </span>
       );
     case "partial":
       return (
-        <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400">
+        <span className="inline-flex items-center gap-1 text-[13.5px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400">
           <AlertTriangle className="w-2.5 h-2.5" />
           Partial
         </span>
@@ -127,7 +127,7 @@ function StatusBadge({ status }: { status: TaskItem["status"] }) {
     case "failed":
     case "blocked":
       return (
-        <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-400">
+        <span className="inline-flex items-center gap-1 text-[13.5px] font-semibold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-400">
           <XCircle className="w-2.5 h-2.5" />
           {status === "blocked" ? "Blocked" : "Failed"}
         </span>
@@ -135,7 +135,7 @@ function StatusBadge({ status }: { status: TaskItem["status"] }) {
     default:
       return (
         <span
-          className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full surface-elevated"
+          className="inline-flex items-center gap-1 text-[13.5px] font-semibold px-2 py-0.5 rounded-full surface-elevated"
           style={{ color: "var(--text-muted)" }}
         >
           <Clock className="w-2.5 h-2.5" />
@@ -253,7 +253,7 @@ export function AgentExecutionCanvas({
             LangGraph Supervisor Pipeline
           </div>
           {isRunning && (
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-indigo-400">
+            <span className="inline-flex items-center gap-1.5 text-[15px] font-medium text-indigo-400">
               <span className="w-2 h-2 rounded-full bg-indigo-400 animate-pulse" />
               Streaming live...
             </span>
@@ -269,7 +269,7 @@ export function AgentExecutionCanvas({
                 <motion.div
                   animate={active ? { scale: [1, 1.04, 1] } : { scale: 1 }}
                   transition={active ? { duration: 1.4, repeat: Infinity } : {}}
-                  className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 border transition ${
+                  className={`px-3 py-1.5 rounded-lg text-[15px] font-semibold flex items-center gap-1.5 border transition ${
                     done
                       ? "bg-emerald-500/12 border-emerald-500/35 text-emerald-400"
                       : active
@@ -345,7 +345,7 @@ export function AgentExecutionCanvas({
                   <Icon className="w-5 h-5" />
                 </div>
                 <span
-                  className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
+                  className="text-[13.5px] font-semibold px-2 py-0.5 rounded-full"
                   style={{
                     backgroundColor:
                       st.status === "completed"
@@ -378,7 +378,7 @@ export function AgentExecutionCanvas({
 
               <h3 className="font-bold text-sm">{agent.label} Agent</h3>
               <p
-                className="text-[11px] mt-0.5"
+                className="text-[15px] mt-0.5"
                 style={{ color: "var(--text-muted)" }}
               >
                 {st.currentCap || agent.subtitle}
@@ -386,7 +386,7 @@ export function AgentExecutionCanvas({
 
               {st.count > 0 && (
                 <div
-                  className="mt-3 pt-2.5 border-t flex items-center justify-between text-[11px]"
+                  className="mt-3 pt-2.5 border-t flex items-center justify-between text-[15px]"
                   style={{ borderColor: "var(--border-subtle)" }}
                 >
                   <span style={{ color: "var(--text-muted)" }}>Assigned</span>
@@ -430,7 +430,7 @@ export function AgentExecutionCanvas({
               >
                 <div className="flex-1 space-y-3">
                   <div
-                    className="text-[10px] font-semibold uppercase tracking-wider"
+                    className="text-[13.5px] font-semibold uppercase tracking-wider"
                     style={{ color: "var(--text-muted)" }}
                   >
                     Stage {layerIdx + 1}
@@ -457,7 +457,7 @@ export function AgentExecutionCanvas({
                         }}
                       >
                         <div className="flex items-center justify-between gap-2 mb-1.5">
-                          <span className="font-mono-num text-[11px] font-bold">
+                          <span className="font-mono-num text-[15px] font-bold">
                             {task.task_id}
                           </span>
                           <StatusBadge status={task.status} />
@@ -469,19 +469,19 @@ export function AgentExecutionCanvas({
                           {meta?.label || task.assigned_agent || "Unassigned"}
                         </div>
                         <p
-                          className="text-[11px] font-mono-num mt-0.5 truncate"
+                          className="text-[15px] font-mono-num mt-0.5 truncate"
                           style={{ color: "var(--text-secondary)" }}
                         >
                           {task.required_capability}
                         </p>
                         <p
-                          className="text-[11px] mt-1.5 line-clamp-2"
+                          className="text-[15px] mt-1.5 line-clamp-2"
                           style={{ color: "var(--text-muted)" }}
                         >
                           {task.description}
                         </p>
                         {task.dependencies.length > 0 && (
-                          <div className="mt-2 pt-2 border-t flex items-center gap-1 flex-wrap text-[10px]" style={{ borderColor: "var(--border-subtle)" }}>
+                          <div className="mt-2 pt-2 border-t flex items-center gap-1 flex-wrap text-[13.5px]" style={{ borderColor: "var(--border-subtle)" }}>
                             <span style={{ color: "var(--text-muted)" }}>
                               Depends on:
                             </span>

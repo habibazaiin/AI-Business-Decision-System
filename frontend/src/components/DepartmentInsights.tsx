@@ -255,7 +255,7 @@ export function DepartmentInsights({
                   {kpi.value}
                 </div>
                 <div
-                  className="text-[11px] mt-1 font-mono-num"
+                  className="text-[15px] mt-1 font-mono-num"
                   style={{ color: "var(--text-muted)" }}
                 >
                   {kpi.sub}
@@ -283,10 +283,10 @@ export function DepartmentInsights({
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={financeCostBars}>
                     <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" />
-                    <XAxis dataKey="name" tick={{ fill: "#94a3b8", fontSize: 11 }} />
+                    <XAxis dataKey="name" tick={{ fill: "#94a3b8", fontSize: 14 }} />
                     <YAxis
                       tickFormatter={fmtCurrency}
-                      tick={{ fill: "#94a3b8", fontSize: 11 }}
+                      tick={{ fill: "#94a3b8", fontSize: 14 }}
                     />
                     <Tooltip
                       formatter={(val: number) => [
@@ -297,7 +297,7 @@ export function DepartmentInsights({
                         backgroundColor: "var(--bg-surface-elevated)",
                         border: "1px solid var(--border-strong)",
                         borderRadius: "12px",
-                        fontSize: "12px",
+                        fontSize: "14.5px",
                       }}
                     />
                     <Bar dataKey="value" radius={[8, 8, 0, 0]}>
@@ -326,15 +326,15 @@ export function DepartmentInsights({
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={marketingChannels}>
                     <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" />
-                    <XAxis dataKey="channel" tick={{ fill: "#94a3b8", fontSize: 11 }} />
-                    <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} />
+                    <XAxis dataKey="channel" tick={{ fill: "#94a3b8", fontSize: 14 }} />
+                    <YAxis tick={{ fill: "#94a3b8", fontSize: 14 }} />
                     <Tooltip
                       formatter={(val: number) => [`${val.toFixed(2)}x`, "ROAS"]}
                       contentStyle={{
                         backgroundColor: "var(--bg-surface-elevated)",
                         border: "1px solid var(--border-strong)",
                         borderRadius: "12px",
-                        fontSize: "12px",
+                        fontSize: "14.5px",
                       }}
                     />
                     <Bar dataKey="roas" radius={[8, 8, 0, 0]}>
@@ -362,15 +362,15 @@ export function DepartmentInsights({
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={inventoryWarehouses}>
                     <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" />
-                    <XAxis dataKey="warehouse" tick={{ fill: "#94a3b8", fontSize: 11 }} />
-                    <YAxis domain={[0, 100]} tick={{ fill: "#94a3b8", fontSize: 11 }} />
+                    <XAxis dataKey="warehouse" tick={{ fill: "#94a3b8", fontSize: 14 }} />
+                    <YAxis domain={[0, 100]} tick={{ fill: "#94a3b8", fontSize: 14 }} />
                     <Tooltip
                       formatter={(val: number) => [`${val.toFixed(1)}%`, "Utilization"]}
                       contentStyle={{
                         backgroundColor: "var(--bg-surface-elevated)",
                         border: "1px solid var(--border-strong)",
                         borderRadius: "12px",
-                        fontSize: "12px",
+                        fontSize: "14.5px",
                       }}
                     />
                     <Bar dataKey="utilization" radius={[8, 8, 0, 0]}>
@@ -425,7 +425,7 @@ export function DepartmentInsights({
                 />
                 {s.agent_name.replace("Agent", "")}
                 {s.task_id && (
-                  <span className="font-mono-num text-[10px] opacity-70">
+                  <span className="font-mono-num text-[13.5px] opacity-70">
                     {s.task_id}
                   </span>
                 )}
@@ -440,7 +440,7 @@ export function DepartmentInsights({
               <div className="flex items-center gap-2 mb-1.5">
                 <h4 className="font-bold text-sm">{active.agent_name}</h4>
                 <span
-                  className={`text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full ${
+                  className={`text-[13.5px] font-semibold uppercase px-2 py-0.5 rounded-full ${
                     active.status === "completed"
                       ? "bg-emerald-500/15 text-emerald-400"
                       : active.status === "partial"
@@ -482,7 +482,7 @@ export function DepartmentInsights({
                           {f.evidence.slice(0, 4).map((ev, j) => (
                             <span
                               key={j}
-                              className="text-[10px] font-mono-num px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-300"
+                              className="text-[13.5px] font-mono-num px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-300"
                             >
                               {ev}
                             </span>
@@ -520,7 +520,7 @@ export function DepartmentInsights({
                         </p>
                       </div>
                       <span
-                        className={`shrink-0 text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border ${
+                        className={`shrink-0 text-[13.5px] font-bold uppercase px-2 py-0.5 rounded-full border ${
                           PRIORITY_STYLES[rec.priority] || PRIORITY_STYLES.medium
                         }`}
                       >
