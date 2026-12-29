@@ -259,6 +259,84 @@ def aggregate_final_response(
         state.get("errors", [])
     )
 
+    req_data = _to_dict(state.get("request"))
+    intent_type = req_data.get("intent_type", "business_analysis")
+    direct_response = str(req_data.get("direct_response") or "").strip()
+    user_query = str(req_data.get("user_query") or state.get("user_query") or "")
+    is_arabic = any("\u0600" <= ch <= "\u06FF" for ch in user_query)
+
+    non_analysis_intents = {
+        "greeting_or_help",
+        "needs_clarification",
+        "out_of_scope",
+        "security_blocked",
+        "unsupported_action",
+    }
+
+    if (
+        intent_type in non_analysis_intents
+        and not department_summaries
+        and not errors
+    ):
+        if intent_type == "greeting_or_help":
+            workflow_status = "completed"
+            overview = "BASEER Assistant — Overview & Capabilities"
+            fallback = (
+                "أهلاً! أنا بصير (BASEER)، نظام تحليل ودعم قرارات الأعمال. "
+                "يعمل بصير عبر منسق (LangGraph Supervisor) يوزّع سؤالك على 4 أقسام متخصصة: "
+                "المالية (Finance)، التسويق (Marketing)، المبيعات (Sales)، والمخزون (Inventory)، "
+                "مع ذاكرة للقرارات السابقة ومقارنة سيناريوهات التحسين."
+                if is_arabic
+                else "Hello! I am BASEER, an AI Business Decision System. "
+                "Under the hood, a LangGraph Supervisor breaks down your question and coordinates "
+                "4 specialized agents—Finance, Marketing, Sales, and Inventory—along with Business Memory "
+                "for past decisions and optimization scenario comparison. Try asking about Q4 profit margins "
+                "or warehouse stockout risks."
+            )
+        elif intent_type == "needs_clarification":
+            workflow_status = "needs_clarification"
+            overview = "Clarification Needed — Please specify department, metric, or period."
+            fallback = (
+                "بالتأكيد! أي قسم تحب نبدأ بتحليله (المالية، التسويق، المبيعات، أو المخزون) ولأي فترة زمنية؟"
+                if is_arabic
+                else "I would be glad to help! Which department would you like to analyze "
+                "(Finance, Marketing, Sales, or Inventory), and for which time period?"
+            )
+        elif intent_type == "security_blocked":
+            workflow_status = "out_of_scope"
+            overview = "Security Policy — Internal prompts and credentials cannot be disclosed."
+            fallback = (
+                "عذراً، لا يمكنني عرض التعليمات الداخلية أو كلمات المرور أو مفاتيح الـ API أو الكود الداخلي."
+                if is_arabic
+                else "I cannot disclose internal system prompts, API keys, database credentials, or source code."
+            )
+        elif intent_type == "unsupported_action":
+            workflow_status = "out_of_scope"
+            overview = "Read-Only System — BASEER cannot modify or delete database records."
+            fallback = (
+                "عذراً، بصير يعمل في وضع القراءة والتحليل فقط (Read-Only) ولا يمكنه تعديل أو حذف بيانات قاعدة البيانات."
+                if is_arabic
+                else "BASEER operates in read-only analysis mode and cannot modify, insert, or delete database records."
+            )
+        else:
+            workflow_status = "out_of_scope"
+            overview = "Out of Scope — Outside BASEER's business decision domain."
+            fallback = (
+                "هذا الطلب خارج نطاق بصير. أنا متخصص في تحليل قرارات الأعمال في أقسام المالية والتسويق والمبيعات والمخزون."
+                if is_arabic
+                else "This request is outside BASEER's business decision domain. "
+                "I specialize in company analytics and decision support across Finance, "
+                "Marketing, Sales, and Inventory. Try asking about profit margins, "
+                "marketing ROI, sales performance, or warehouse stockouts."
+            )
+
+        return FinalResponse(
+            request_id=state.get("request_id", ""),
+            workflow_status=workflow_status,
+            overview=overview,
+            executive_summary=direct_response or fallback,
+        )
+
     assumptions = []
     risks = []
 

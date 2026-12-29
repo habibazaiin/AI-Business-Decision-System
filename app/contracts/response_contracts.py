@@ -38,6 +38,8 @@ class FinalResponse(BaseModel):
         "completed",
         "partial",
         "failed",
+        "out_of_scope",
+        "needs_clarification",
     ]
 
     overview: str = ""

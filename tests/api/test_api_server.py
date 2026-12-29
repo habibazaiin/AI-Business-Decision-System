@@ -36,6 +36,8 @@ def test_health_endpoint():
     }
     assert "groq" in body["env_status"]
     assert "database" in body["env_status"]
+    assert body["context_window"]["max_context_tokens"] == 6000
+    assert body["context_window"]["max_query_chars"] == 2000
 
 
 def test_mermaid_endpoint():
@@ -171,3 +173,75 @@ def test_stream_workflow_endpoint_emits_sse_and_preview_scenarios(monkeypatch):
     assert completed_payload["optimization_results"]["status"] == "completed"
     assert len(completed_payload["scenarios"]) == 3
     assert completed_payload["optimization_results"]["recommended_scenario_id"] == "SCN-BALANCED"
+
+
+def test_stream_workflow_skips_preview_scenarios_for_out_of_scope(monkeypatch):
+    def fake_stream(
+        llm,
+        user_query,
+        optimization_engine=None,
+        memory_resolver=None,
+        memory_manager=None,
+        on_task_event=None,
+    ):
+        state = {
+            "request_id": "req-oos-sse",
+            "user_query": user_query,
+            "request": {
+                "user_query": user_query,
+                "objective": "",
+                "intent_type": "out_of_scope",
+                "direct_response": "Outside BASEER domain.",
+                "departments": [],
+                "constraints": {},
+                "decision_variables": [],
+            },
+            "agent_results": {},
+            "prediction_results": {},
+            "optimization_results": {},
+            "scenarios": [],
+            "pending_components": [],
+            "errors": [],
+            "final_response_data": {
+                "request_id": "req-oos-sse",
+                "workflow_status": "out_of_scope",
+                "overview": "Out of Scope",
+                "executive_summary": "Outside BASEER domain.",
+                "department_summaries": [],
+                "pending_components": [],
+                "assumptions": [],
+                "risks": [],
+                "errors": [],
+            },
+        }
+        yield "understand_request", {"request": state["request"]}, state
+        yield "aggregate_response", {"final_response_data": state["final_response_data"]}, state
+
+    monkeypatch.setattr(server, "get_llm", lambda: object())
+    monkeypatch.setattr(server, "stream_supervisor", fake_stream)
+
+    client = TestClient(server.app)
+    res = client.post(
+        "/api/workflows/stream",
+        json={
+            "user_query": "chocolate cake recipe",
+            "use_memory": False,
+            "preview_scenarios": True,
+        },
+    )
+    assert res.status_code == 200
+    events = _parse_sse(res.text)
+    completed = dict(events)["workflow_completed"]
+    assert completed["final_response_data"]["workflow_status"] == "out_of_scope"
+    assert completed["scenarios"] == []
+    assert completed["optimization_results"] == {}
+
+
+def test_stream_workflow_rejects_oversized_query():
+    client = TestClient(server.app)
+    res = client.post(
+        "/api/workflows/stream",
+        json={"user_query": "x" * 2050, "use_memory": False},
+    )
+    assert res.status_code == 400
+    assert "too long" in res.json()["detail"].lower()

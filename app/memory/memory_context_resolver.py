@@ -7,6 +7,7 @@ from app.memory.memory_schemas import (
     MemorySearchResult,
 )
 from app.memory.memory_retriever import MemoryRetriever
+from app.orchestration.llm_config import invoke_structured_llm
 
 
 class MemoryContextResolver:
@@ -325,11 +326,11 @@ Instructions:
 """
 
 
-        structured_llm = self.llm.with_structured_output(
-            MemoryResolutionDecision
+        decision = invoke_structured_llm(
+            self.llm,
+            MemoryResolutionDecision,
+            prompt,
         )
-
-        decision = structured_llm.invoke(prompt)
 
         return decision
 
