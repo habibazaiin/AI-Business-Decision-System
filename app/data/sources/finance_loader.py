@@ -51,7 +51,7 @@ def fetch_table_date_coverage(engine: Optional[Engine] = None) -> dict[str, dict
                MIN(order_date::date)::text AS min_date,
                MAX(order_date::date)::text AS max_date
         FROM sales.orders
-        WHERE LOWER(TRIM(COALESCE(order_status, ''))) = 'completed'
+        WHERE LOWER(TRIM(COALESCE(order_status, ''))) IN ('completed', 'delivered')
         UNION ALL
         SELECT 'expenses' AS source_table,
                MIN(transaction_date::date)::text AS min_date,
@@ -169,8 +169,8 @@ def load_finance_dataframe(
     weight_sql = _ALLOCATION_WEIGHT_SQL[allocation_method]
 
     params: dict[str, Any] = {}
-    day_sales_filters = ["LOWER(TRIM(COALESCE(o.order_status, ''))) = 'completed'"]
-    sales_filters = ["LOWER(TRIM(COALESCE(o.order_status, ''))) = 'completed'"]
+    day_sales_filters = ["LOWER(TRIM(COALESCE(o.order_status, ''))) IN ('completed', 'delivered')"]
+    sales_filters = ["LOWER(TRIM(COALESCE(o.order_status, ''))) IN ('completed', 'delivered')"]
     prod_exp_filters = ["et.product_id IS NOT NULL"]
     shared_exp_filters = ["product_id IS NULL"]
     mkt_filters = ["1=1"]
