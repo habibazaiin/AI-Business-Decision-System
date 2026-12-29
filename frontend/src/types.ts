@@ -23,6 +23,11 @@ export interface HealthResponse {
     openrouter: boolean;
     database: boolean;
   };
+  context_window?: {
+    max_context_tokens: number;
+    max_query_chars: number;
+    max_prompt_chars: number;
+  };
 }
 
 export interface TaskItem {
@@ -83,7 +88,12 @@ export interface OptimizationOutput {
 
 export interface FinalResponseData {
   request_id: string;
-  workflow_status: "completed" | "partial" | "failed";
+  workflow_status:
+    | "completed"
+    | "partial"
+    | "failed"
+    | "out_of_scope"
+    | "needs_clarification";
   overview: string;
   executive_summary: string;
   department_summaries: DepartmentSummary[];
@@ -115,6 +125,14 @@ export interface BusinessRequestData {
   forecast_targets?: string[];
   forecast_frequency?: string | null;
   decision_variables?: string[];
+  intent_type?:
+    | "business_analysis"
+    | "greeting_or_help"
+    | "needs_clarification"
+    | "out_of_scope"
+    | "security_blocked"
+    | "unsupported_action";
+  direct_response?: string | null;
 }
 
 export interface WorkflowStateData {

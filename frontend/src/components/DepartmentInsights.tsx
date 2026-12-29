@@ -177,6 +177,22 @@ export function DepartmentInsights({
   }, [rawAgentResults]);
 
   if (!finalData || summaries.length === 0) {
+    if (finalData?.executive_summary) {
+      return (
+        <div className="surface-card rounded-2xl p-6 space-y-2">
+          <div className="text-xs font-bold uppercase tracking-wider text-indigo-400">
+            {finalData.overview || "BASEER Response"}
+          </div>
+          <p
+            dir="auto"
+            className="text-sm leading-relaxed whitespace-pre-line"
+            style={{ color: "var(--text-primary)" }}
+          >
+            {finalData.executive_summary}
+          </p>
+        </div>
+      );
+    }
     return (
       <div className="surface-card rounded-2xl p-10 text-center">
         <BarChart3

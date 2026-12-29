@@ -4,6 +4,7 @@ from app.contracts.supervisor_schemas import (
 )
 
 from app.orchestration.agent_capability_registry import AGENT_REGISTRY
+from app.orchestration.llm_config import invoke_structured_llm
 
 
 def _get_active_registry(available_agents: set[str] | None = None):
@@ -115,8 +116,6 @@ def create_execution_plan(
     available_agents: set[str] | None = None,
 ):
 
-    structured_llm = llm.with_structured_output(TaskPlan)
-
     active_registry = _get_active_registry(available_agents)
 
     available_capabilities = {
@@ -198,7 +197,7 @@ Instructions:
 Return a structured TaskPlan.
 """
 
-    result = structured_llm.invoke(prompt)
+    result = invoke_structured_llm(llm, TaskPlan, prompt)
 
     _validate_execution_plan(
         result.tasks,

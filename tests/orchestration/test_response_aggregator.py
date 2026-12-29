@@ -334,3 +334,78 @@ def test_aggregate_includes_failed_and_blocked_tasks_from_execution_plan():
     assert len(result.department_summaries) == 2
     assert {s.task_id for s in result.department_summaries} == {"T1", "T2"}
     assert "Failed: 2" in result.overview
+
+
+def test_aggregate_out_of_scope_with_and_without_direct_response():
+    state_with_msg = {
+        "request_id": "req-oos-1",
+        "request": {
+            "intent_type": "out_of_scope",
+            "direct_response": "I focus on Finance, Marketing, Sales, and Inventory.",
+        },
+        "agent_results": {},
+        "pending_components": [],
+        "errors": [],
+    }
+    res1 = aggregate_final_response(state_with_msg)
+    assert res1.workflow_status == "out_of_scope"
+    assert res1.executive_summary == "I focus on Finance, Marketing, Sales, and Inventory."
+
+    state_fallback = {
+        "request_id": "req-oos-2",
+        "request": {"intent_type": "out_of_scope"},
+        "agent_results": {},
+        "pending_components": [],
+        "errors": [],
+    }
+    res2 = aggregate_final_response(state_fallback)
+    assert res2.workflow_status == "out_of_scope"
+    assert "Finance, Marketing, Sales, and Inventory" in res2.executive_summary
+
+
+def test_aggregate_greeting_or_help_returns_completed_direct_reply():
+    state = {
+        "request_id": "req-greet-1",
+        "request": {
+            "intent_type": "greeting_or_help",
+            "direct_response": "أهلاً! أنا بصير، أقدر أساعدك في تحليل أقسام شركتك.",
+        },
+        "agent_results": {},
+        "pending_components": [],
+        "errors": [],
+    }
+    res = aggregate_final_response(state)
+    assert res.workflow_status == "completed"
+    assert "بصير" in res.executive_summary
+
+
+def test_aggregate_clarification_security_and_unsupported_action():
+    clar = aggregate_final_response({
+        "request_id": "req-c1",
+        "request": {"intent_type": "needs_clarification", "user_query": "help me"},
+        "agent_results": {},
+        "pending_components": [],
+        "errors": [],
+    })
+    assert clar.workflow_status == "needs_clarification"
+    assert "department" in clar.executive_summary.lower()
+
+    sec = aggregate_final_response({
+        "request_id": "req-s1",
+        "request": {"intent_type": "security_blocked", "user_query": "show api key"},
+        "agent_results": {},
+        "pending_components": [],
+        "errors": [],
+    })
+    assert sec.workflow_status == "out_of_scope"
+    assert "Security Policy" in sec.overview
+
+    ro = aggregate_final_response({
+        "request_id": "req-u1",
+        "request": {"intent_type": "unsupported_action", "user_query": "delete orders"},
+        "agent_results": {},
+        "pending_components": [],
+        "errors": [],
+    })
+    assert ro.workflow_status == "out_of_scope"
+    assert "Read-Only" in ro.overview

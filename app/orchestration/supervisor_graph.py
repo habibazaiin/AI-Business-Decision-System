@@ -16,6 +16,14 @@ from app.orchestration.task_planner import create_execution_plan
 
 logger = logging.getLogger(__name__)
 
+NON_ANALYSIS_INTENTS = {
+    "greeting_or_help",
+    "needs_clarification",
+    "out_of_scope",
+    "security_blocked",
+    "unsupported_action",
+}
+
 DEPARTMENT_TO_AGENT = {
     "Sales": "SalesAgent",
     "SalesAgent": "SalesAgent",
@@ -167,6 +175,36 @@ def build_supervisor_graph(
                 )
 
             ctx["request"] = request
+
+            intent_type = getattr(request, "intent_type", "business_analysis")
+            if (
+                intent_type == "business_analysis"
+                and hasattr(request, "departments")
+                and hasattr(request, "objective")
+                and not (getattr(request, "departments", None) or [])
+                and not getattr(request, "requires_prediction", False)
+                and not getattr(request, "requires_optimization", False)
+                and not (getattr(request, "objective", "") or "").strip()
+            ):
+                intent_type = "out_of_scope"
+                if hasattr(request, "model_copy"):
+                    request = request.model_copy(
+                        update={"intent_type": "out_of_scope"}
+                    )
+                    ctx["request"] = request
+
+            if intent_type in NON_ANALYSIS_INTENTS:
+                ctx["halted"] = True
+                logger.info(
+                    "Supervisor short-circuited | request_id=%s | intent_type=%s",
+                    state.get("request_id"),
+                    intent_type,
+                )
+                return {
+                    "request": request.model_dump(),
+                    "pending_components": [],
+                }
+
             pending = _collect_unimplemented_agents(
                 state=state,
                 request=request,
@@ -438,9 +476,23 @@ def build_supervisor_graph(
         },
     )
 
+    def _route_after_aggregate(state: BusinessState) -> str:
+        req_id = state.get("request_id", "")
+        if runtime.get(req_id, {}).get("halted", False):
+            runtime.pop(req_id, None)
+            return END
+        return "save_memory"
+
     builder.add_edge("execute_agents", "post_execution")
     builder.add_edge("post_execution", "aggregate_response")
-    builder.add_edge("aggregate_response", "save_memory")
+    builder.add_conditional_edges(
+        "aggregate_response",
+        _route_after_aggregate,
+        {
+            "save_memory": "save_memory",
+            END: END,
+        },
+    )
     builder.add_edge("save_memory", END)
 
     return builder.compile(checkpointer=checkpointer)

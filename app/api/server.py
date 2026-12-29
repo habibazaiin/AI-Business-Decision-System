@@ -17,7 +17,11 @@ from app.contracts.optimization_contracts import OptimizationInput
 from app.orchestration.agent_capability_registry import AGENT_REGISTRY
 from app.orchestration.agent_executor_registry import get_implemented_agents
 from app.orchestration.input_builder import build_optimization_input
-from app.orchestration.llm_config import get_llm
+from app.orchestration.llm_config import (
+    get_context_window_config,
+    get_llm,
+    validate_user_query_length,
+)
 from app.orchestration.response_aggregator import aggregate_final_response
 from app.orchestration.run_supervisor import stream_supervisor
 from app.orchestration.supervisor_graph import get_supervisor_mermaid
@@ -97,6 +101,7 @@ def health_check():
             "openrouter": bool(os.getenv("OPENROUTER_API_KEY")),
             "database": bool(os.getenv("DATABASE_URL")),
         },
+        "context_window": get_context_window_config(),
     }
 
 
@@ -146,6 +151,11 @@ async def stream_workflow(body: WorkflowRunRequest):
     if not query:
         raise HTTPException(status_code=400, detail="user_query cannot be empty.")
 
+    try:
+        validate_user_query_length(query)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
     loop = asyncio.get_running_loop()
     queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
 
@@ -189,9 +199,22 @@ async def stream_workflow(body: WorkflowRunRequest):
 
             # When Scenario Preview is explicitly enabled, ensure Optimization Deck
             # always renders simulated scenarios even if the query omitted "optimize".
+            is_non_analysis = (
+                final_state.get("final_response_data", {}).get("workflow_status")
+                in ("out_of_scope", "needs_clarification")
+                or final_state.get("request", {}).get("intent_type")
+                in (
+                    "greeting_or_help",
+                    "needs_clarification",
+                    "out_of_scope",
+                    "security_blocked",
+                    "unsupported_action",
+                )
+            )
             if (
                 body.preview_scenarios
                 and preview_engine is not None
+                and not is_non_analysis
                 and not final_state.get("optimization_results")
                 and final_state.get("request")
             ):

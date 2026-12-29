@@ -298,3 +298,114 @@ def test_compiled_graph_can_be_reused_across_multiple_requests():
     assert first["request_id"] != second["request_id"]
     assert first["request"]["objective"] == "Objective for Query 1"
     assert second["request"]["objective"] == "Objective for Query 2"
+
+
+def test_graph_short_circuits_out_of_scope_without_planning_or_saving_memory():
+    called = {"plan": False, "route": False, "execute": False, "post": False, "save": False}
+
+    class FakeMemoryManager:
+        def save_workflow_memory(self, state):
+            called["save"] = True
+            return ["should-not-save"]
+
+    def fake_understand(llm, user_query):
+        return BusinessRequest(
+            user_query=user_query,
+            objective="",
+            intent_type="out_of_scope",
+            direct_response="This request is outside BASEER's business domain.",
+        )
+
+    graph = build_supervisor_graph(
+        llm=object(),
+        memory_manager=FakeMemoryManager(),
+        understand_fn=fake_understand,
+        plan_fn=lambda **kwargs: (called.__setitem__("plan", True) or []),
+        route_fn=lambda tasks: (called.__setitem__("route", True) or tasks),
+        execute_fn=lambda **kwargs: (called.__setitem__("execute", True) or {}),
+        post_execution_fn=lambda **kwargs: (called.__setitem__("post", True) or kwargs["state"]),
+    )
+
+    result = graph.invoke(build_initial_state("What is the recipe for chocolate cake?"))
+
+    assert not any(called.values())
+    assert result["final_response_data"]["workflow_status"] == "out_of_scope"
+    assert "outside BASEER's business domain" in result["final_response"]
+    assert result["errors"] == []
+
+
+def test_graph_short_circuits_greeting_or_help_without_saving_memory():
+    called = {"plan": False, "route": False, "execute": False, "post": False, "save": False}
+
+    class FakeMemoryManager:
+        def save_workflow_memory(self, state):
+            called["save"] = True
+            return ["should-not-save"]
+
+    def fake_understand(llm, user_query):
+        return BusinessRequest(
+            user_query=user_query,
+            objective="",
+            intent_type="greeting_or_help",
+            direct_response="أهلاً بك في بصير (BASEER)!",
+        )
+
+    graph = build_supervisor_graph(
+        llm=object(),
+        memory_manager=FakeMemoryManager(),
+        understand_fn=fake_understand,
+        plan_fn=lambda **kwargs: (called.__setitem__("plan", True) or []),
+        route_fn=lambda tasks: (called.__setitem__("route", True) or tasks),
+        execute_fn=lambda **kwargs: (called.__setitem__("execute", True) or {}),
+        post_execution_fn=lambda **kwargs: (called.__setitem__("post", True) or kwargs["state"]),
+    )
+
+    result = graph.invoke(build_initial_state("أهلاً إنت مين؟"))
+
+    assert not any(called.values())
+    assert result["final_response_data"]["workflow_status"] == "completed"
+    assert "BASEER" in result["final_response"]
+    assert result["errors"] == []
+
+
+def test_stream_supervisor_skips_save_memory_when_short_circuited(monkeypatch):
+    import importlib
+
+    sup_mod = importlib.import_module("app.orchestration.run_supervisor")
+
+    monkeypatch.setattr(
+        sup_mod,
+        "understand_request",
+        lambda llm, user_query: BusinessRequest(
+            user_query=user_query,
+            objective="",
+            intent_type="needs_clarification",
+            direct_response="Which department and timeframe?",
+        ),
+    )
+
+    events = list(stream_supervisor(llm=object(), user_query="help me"))
+    node_order = [name for name, _, _ in events]
+    assert node_order == [
+        "resolve_memory",
+        "understand_request",
+        "aggregate_response",
+    ]
+    assert events[-1][2]["final_response_data"]["workflow_status"] == "needs_clarification"
+
+
+def test_graph_short_circuits_security_and_unsupported_actions():
+    for intent_type in ("security_blocked", "unsupported_action"):
+        graph = build_supervisor_graph(
+            llm=object(),
+            understand_fn=lambda llm, user_query, _it=intent_type: BusinessRequest(
+                user_query=user_query,
+                objective="",
+                intent_type=_it,
+                direct_response=f"Blocked: {_it}",
+            ),
+        )
+        result = graph.invoke(build_initial_state("blocked query"))
+        assert result["final_response_data"]["workflow_status"] == "out_of_scope"
+        assert f"Blocked: {intent_type}" in result["final_response"]
+        assert result["errors"] == []

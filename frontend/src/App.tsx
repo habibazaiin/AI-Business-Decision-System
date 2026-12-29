@@ -99,6 +99,16 @@ export default function App() {
   const [errors, setErrors] = useState<string[]>([]);
   const [rawAgentResults, setRawAgentResults] = useState<Record<string, any>>({});
   const [finalData, setFinalData] = useState<FinalResponseData | null>(null);
+  const [requestIntent, setRequestIntent] = useState<
+    | "business_analysis"
+    | "greeting_or_help"
+    | "needs_clarification"
+    | "out_of_scope"
+    | "security_blocked"
+    | "unsupported_action"
+    | null
+  >(null);
+  const maxQueryChars = health?.context_window?.max_query_chars ?? 2000;
   const [optimization, setOptimization] = useState<OptimizationOutput | null>(null);
   const [existingDecision, setExistingDecision] = useState<{
     scenario_id: string;
@@ -145,6 +155,7 @@ export default function App() {
     setErrors([]);
     setRawAgentResults({});
     setFinalData(null);
+    setRequestIntent(null);
     setOptimization(null);
     setExistingDecision(null);
     setActiveTab("execution");
@@ -159,6 +170,12 @@ export default function App() {
       setQuery(detail.user_query || "");
       setRawAgentResults(detail.department_results || {});
       setFinalData(detail.final_response_data || null);
+      setRequestIntent(
+        detail.request?.intent_type ||
+          (detail.final_response_data?.workflow_status === "out_of_scope"
+            ? "out_of_scope"
+            : null)
+      );
       setOptimization(
         detail.optimization ||
           detail.final_response_data?.optimization ||
@@ -200,6 +217,12 @@ export default function App() {
   const handleRunQuery = async (overrideQuery?: string) => {
     const q = (overrideQuery ?? query).trim();
     if (!q || isRunning) return;
+    if (q.length > maxQueryChars) {
+      showToast(
+        `Query is too long (${q.length}/${maxQueryChars} chars). Please shorten it.`
+      );
+      return;
+    }
     if (overrideQuery !== undefined) setQuery(overrideQuery);
 
     resetCanvas();
@@ -229,6 +252,8 @@ export default function App() {
                 : null
             );
 
+            if (update.request?.intent_type)
+              setRequestIntent(update.request.intent_type);
             if (update.memory_context) setMemoryContext(update.memory_context);
             if (update.execution_plan) setTasks(update.execution_plan);
             if (update.pending_components)
@@ -261,9 +286,10 @@ export default function App() {
           } else if (eventType === "workflow_completed") {
             setIsRunning(false);
             setActiveNode(null);
-            setCompletedNodes(LANGGRAPH_NODES.map((n) => n.id));
             if (payload.request_id) setActiveRequestId(payload.request_id);
             if (payload.execution_plan) setTasks(payload.execution_plan);
+            if (payload.request?.intent_type)
+              setRequestIntent(payload.request.intent_type);
             if (payload.memory_context) setMemoryContext(payload.memory_context);
             if (payload.pending_components)
               setPendingComponents(payload.pending_components);
@@ -372,12 +398,15 @@ export default function App() {
                 className={`text-[13.5px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
                   finalData.workflow_status === "completed"
                     ? "bg-emerald-500/15 text-emerald-400"
-                    : finalData.workflow_status === "partial"
+                    : finalData.workflow_status === "partial" ||
+                      finalData.workflow_status === "needs_clarification"
                     ? "bg-amber-500/15 text-amber-400"
+                    : finalData.workflow_status === "out_of_scope"
+                    ? "bg-sky-500/15 text-sky-400"
                     : "bg-rose-500/15 text-rose-400"
                 }`}
               >
-                {finalData.workflow_status}
+                {finalData.workflow_status.replace(/_/g, " ")}
               </span>
             )}
           </div>
@@ -435,20 +464,36 @@ export default function App() {
           {/* Prompt Composer */}
           <div className="surface-card rounded-2xl p-4 sm:p-5">
             <div className="flex flex-col sm:flex-row gap-3">
-              <textarea
-                rows={2}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    handleRunQuery();
-                  }
-                }}
-                placeholder="Ask a strategic business question across Finance, Marketing, Sales, or Inventory..."
-                className="flex-1 rounded-xl px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-indigo-500/60 surface-elevated resize-none"
-                style={{ color: "var(--text-primary)" }}
-              />
+              <div className="flex-1 flex flex-col gap-1">
+                <textarea
+                  rows={2}
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      handleRunQuery();
+                    }
+                  }}
+                  placeholder="Ask a strategic business question across Finance, Marketing, Sales, or Inventory..."
+                  className="w-full rounded-xl px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-indigo-500/60 surface-elevated resize-none"
+                  style={{ color: "var(--text-primary)" }}
+                />
+                <div className="flex justify-end px-1">
+                  <span
+                    className={`text-[13.5px] font-mono-num ${
+                      query.trim().length > maxQueryChars ? "text-rose-400 font-semibold" : ""
+                    }`}
+                    style={
+                      query.trim().length > maxQueryChars
+                        ? undefined
+                        : { color: "var(--text-muted)" }
+                    }
+                  >
+                    {query.trim().length} / {maxQueryChars}
+                  </span>
+                </div>
+              </div>
               {isRunning ? (
                 <button
                   onClick={() => {
@@ -506,6 +551,95 @@ export default function App() {
               ))}
             </div>
           )}
+
+          {/* Direct Assistant / Guardrail Notice */}
+          {finalData &&
+            (finalData.workflow_status === "out_of_scope" ||
+              finalData.workflow_status === "needs_clarification" ||
+              (requestIntent !== null &&
+                requestIntent !== "business_analysis")) && (() => {
+              const noticeMeta =
+                requestIntent === "security_blocked"
+                  ? {
+                      title: "Security Policy Notice",
+                      border: "rgba(244, 63, 94, 0.45)",
+                      badgeBg: "bg-rose-500/15 text-rose-400",
+                      color: "#fb7185",
+                    }
+                  : requestIntent === "unsupported_action"
+                  ? {
+                      title: "Read-Only System Notice",
+                      border: "rgba(245, 158, 11, 0.45)",
+                      badgeBg: "bg-amber-500/15 text-amber-400",
+                      color: "#fbbf24",
+                    }
+                  : requestIntent === "needs_clarification" ||
+                    finalData.workflow_status === "needs_clarification"
+                  ? {
+                      title: "Clarification Needed",
+                      border: "rgba(245, 158, 11, 0.45)",
+                      badgeBg: "bg-amber-500/15 text-amber-400",
+                      color: "#fbbf24",
+                    }
+                  : requestIntent === "out_of_scope" ||
+                    finalData.workflow_status === "out_of_scope"
+                  ? {
+                      title: "Outside BASEER's Domain",
+                      border: "rgba(14, 165, 233, 0.45)",
+                      badgeBg: "bg-sky-500/15 text-sky-400",
+                      color: "#38bdf8",
+                    }
+                  : {
+                      title: "BASEER Assistant",
+                      border: "rgba(99, 102, 241, 0.45)",
+                      badgeBg: "bg-indigo-500/15 text-indigo-400",
+                      color: "#818cf8",
+                    };
+              return (
+                <motion.div
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="surface-card rounded-2xl p-5 border"
+                  style={{ borderColor: noticeMeta.border }}
+                >
+                  <div className="flex items-start gap-3">
+                    <div
+                      className={`p-2 rounded-xl shrink-0 ${noticeMeta.badgeBg}`}
+                    >
+                      <Sparkles className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-2.5">
+                      <div
+                        className="text-xs font-bold uppercase tracking-wider"
+                        style={{ color: noticeMeta.color }}
+                      >
+                        {noticeMeta.title}
+                      </div>
+                      <p
+                        dir="auto"
+                        className="text-sm leading-relaxed whitespace-pre-line"
+                        style={{ color: "var(--text-primary)" }}
+                      >
+                        {finalData.executive_summary}
+                      </p>
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {QUICK_PROMPTS.slice(0, 3).map((qp) => (
+                          <button
+                            key={qp.label}
+                            onClick={() => handleRunQuery(qp.text)}
+                            disabled={isRunning}
+                            className="text-[13.5px] font-medium px-3 py-1.5 rounded-full surface-elevated hover:border-indigo-400/50 transition cursor-pointer disabled:opacity-40"
+                            style={{ color: "var(--text-secondary)" }}
+                          >
+                            {qp.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </motion.div>
+              );
+            })()}
 
           {/* View Switcher Tabs */}
           <div
