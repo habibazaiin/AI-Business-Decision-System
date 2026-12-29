@@ -45,23 +45,23 @@ type ActiveTab = "execution" | "insights" | "scenarios" | "graph";
 const QUICK_PROMPTS = [
   {
     label: "Profit + Channels",
-    text: "Analyze our Q4 2026 financial profit margin and compare marketing channel performance",
+    text: "Analyze our Q3 2017 financial profit margin and compare marketing channel performance",
   },
   {
     label: "3-Step DAG Chain",
-    text: "Analyze our Q4 2026 product profitability to identify our highest-margin products, then recommend a marketing budget allocation across channels, and finally assess the financial feasibility of increasing marketing spend by 20%",
+    text: "Analyze our Q3 2017 product profitability to identify our highest-margin products, then recommend a marketing budget allocation across channels, and finally assess the financial feasibility of increasing marketing spend by 20%",
   },
   {
     label: "Memory Follow-Up",
-    text: "Continue from our previous finance analysis and check Q4 2026 departmental budget monitoring",
+    text: "Continue from our previous finance analysis and check Q3 2017 departmental budget monitoring",
   },
   {
     label: "3-Agent: Finance + Marketing + Inventory",
-    text: "Check our warehouse capacity and stockout risks, analyze Q4 2026 financial profitability, and compare marketing channel performance",
+    text: "Check our warehouse capacity and stockout risks, analyze Q3 2017 financial profitability, and compare marketing channel performance",
   },
   {
     label: "All 4 Agents: Full Company",
-    text: "Analyze Q4 2026 performance across finance, marketing, sales, and inventory",
+    text: "Analyze Q3 2017 financial profit margins, compare marketing channel ROAS, check warehouse capacity utilization, and analyze Q3 2017 sales revenue trend",
   },
 ];
 

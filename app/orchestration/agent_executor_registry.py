@@ -112,7 +112,13 @@ def _get_sales_agent():
 
 
 def execute_marketing_agent(agent_input):
-    return _get_marketing_agent().run(agent_input)
+    task_desc = (getattr(agent_input, "task_description", None) or "").strip()
+    prepared_input = (
+        agent_input.model_copy(update={"user_request": task_desc})
+        if hasattr(agent_input, "model_copy") and task_desc
+        else agent_input
+    )
+    return _get_marketing_agent().run(prepared_input)
 
 
 def execute_finance_agent(agent_input):
