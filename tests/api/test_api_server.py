@@ -245,3 +245,26 @@ def test_stream_workflow_rejects_oversized_query():
     )
     assert res.status_code == 400
     assert "too long" in res.json()["detail"].lower()
+
+
+def test_json_safe_preserves_nested_pydantic_models():
+    from app.contracts.agent_output import AgentOutput
+
+    payload = {
+        "agent_results": {
+            "S1": AgentOutput(
+                request_id="req-1",
+                task_id="S1",
+                agent_name="SalesAgent",
+                status="completed",
+                summary="Trend analyzed.",
+                data={"tool": "revenue_trends_tool", "result": {"series": [{"period": "2017-07", "net_revenue": 1200.0}]}},
+                metrics={"periods": 1},
+            )
+        }
+    }
+    serialized = server._json_safe(payload)
+    assert isinstance(serialized["agent_results"]["S1"], dict)
+    assert serialized["agent_results"]["S1"]["agent_name"] == "SalesAgent"
+    assert serialized["agent_results"]["S1"]["data"]["result"]["series"][0]["net_revenue"] == 1200.0
+    assert serialized["agent_results"]["S1"]["metrics"]["periods"] == 1

@@ -76,8 +76,20 @@ def _serialize_sse(event_type: str, data: dict[str, Any]) -> str:
     return f"event: {event_type}\ndata: {payload}\n\n"
 
 
+def _to_json_value(value: Any) -> Any:
+    if hasattr(value, "model_dump"):
+        return value.model_dump(mode="json")
+    if isinstance(value, dict):
+        return {str(k): _to_json_value(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [_to_json_value(v) for v in value]
+    return value
+
+
 def _json_safe(value: Any) -> Any:
-    return json.loads(json.dumps(value, ensure_ascii=False, default=str))
+    return json.loads(
+        json.dumps(_to_json_value(value), ensure_ascii=False, default=str)
+    )
 
 
 @app.get("/api/health")

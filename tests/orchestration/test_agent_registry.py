@@ -7,6 +7,7 @@ from app.orchestration.agent_capability_registry import AGENT_REGISTRY
 from app.orchestration.agent_executor_registry import (
     AGENT_EXECUTORS,
     execute_inventory_agent,
+    execute_marketing_agent,
     execute_sales_agent,
     get_agent_executor,
     get_implemented_agents,
@@ -153,6 +154,42 @@ def test_execute_sales_agent_normalizes_name_parses_period_and_isolates_keywords
     assert captured[1].context["end_date"] == "2026-12-31"
     assert captured[1].user_request == "daily revenue trend"
     assert "month" not in captured[1].user_request
+
+
+def test_execute_marketing_agent_isolates_user_request(monkeypatch):
+    captured = {}
+
+    class FakeMarketingAgent:
+        def run(self, agent_input):
+            captured["user_request"] = agent_input.user_request
+            return AgentOutput(
+                request_id=agent_input.request_id,
+                task_id=agent_input.task_id,
+                agent_name="MarketingAgent",
+                status="completed",
+                summary="Channels compared.",
+            )
+
+    monkeypatch.setattr(
+        registry,
+        "_get_marketing_agent",
+        lambda: FakeMarketingAgent(),
+    )
+
+    inp = AgentInput(
+        request_id="req-mkt-1",
+        task_id="M1",
+        task_type="channel_performance_comparison",
+        task_description="Compare Q3 2017 marketing channel ROAS.",
+        user_request="Analyze finance profit, inventory capacity, and marketing ROAS.",
+        objective="Full review",
+        agent_name="MarketingAgent",
+    )
+
+    out = execute_marketing_agent(inp)
+    assert out.status == "completed"
+    assert captured["user_request"] == "Compare Q3 2017 marketing channel ROAS."
+    assert "finance profit" in inp.user_request
 
 
 def test_capabilities_are_unique_across_agents():
