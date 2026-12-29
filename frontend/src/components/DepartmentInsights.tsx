@@ -16,6 +16,8 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  Line,
+  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -46,6 +48,180 @@ export function sanitizeDiagnosticText(text: string): string {
     return raw.length > 300 ? `${raw.slice(0, 297).trimEnd()}...` : raw;
   }
   return cleaned;
+}
+
+interface SalesChartSpec {
+  kind: "line" | "bar";
+  title: string;
+  subtitle?: string;
+  valueLabel: string;
+  unit: "EGP" | "units";
+  data: Array<{ name: string; value: number }>;
+}
+
+function extractSalesChart(
+  rawAgentResults?: Record<string, any>
+): SalesChartSpec | null {
+  if (!rawAgentResults) return null;
+
+  for (const val of Object.values(rawAgentResults)) {
+    if (
+      !val ||
+      (val.agent_name !== "SalesAgent" && val.agent_name !== "sales_agent")
+    ) {
+      continue;
+    }
+
+    const res = val?.data?.result || val?.data;
+    if (!res || typeof res !== "object") continue;
+
+    if (Array.isArray(res.series) && res.series.length > 0) {
+      const step = Math.max(1, Math.ceil(res.series.length / 31));
+      const sampled = res.series.filter((_: any, i: number) => i % step === 0);
+      return {
+        kind: "line",
+        title: "Sales Revenue Trend (EGP)",
+        subtitle: res.direction ? `Direction: ${res.direction}` : undefined,
+        valueLabel: "Net Revenue",
+        unit: "EGP",
+        data: sampled.map((r: any) => ({
+          name: String(r.period || ""),
+          value: Number(r.net_revenue ?? r.gross_revenue ?? 0),
+        })),
+      };
+    }
+
+    if (Array.isArray(res.highest_revenue) && res.highest_revenue.length > 0) {
+      return {
+        kind: "bar",
+        title: "Top Products by Revenue (EGP)",
+        valueLabel: "Net Revenue",
+        unit: "EGP",
+        data: res.highest_revenue.slice(0, 8).map((p: any) => ({
+          name: String(p.product_name || p.product_id || "SKU"),
+          value: Number(p.net_revenue ?? 0),
+        })),
+      };
+    }
+
+    if (
+      Array.isArray(res.best_selling_by_quantity) &&
+      res.best_selling_by_quantity.length > 0
+    ) {
+      return {
+        kind: "bar",
+        title: "Top Selling Products (Units)",
+        valueLabel: "Units Sold",
+        unit: "units",
+        data: res.best_selling_by_quantity.slice(0, 8).map((p: any) => ({
+          name: String(p.product_name || p.product_id || "SKU"),
+          value: Number(p.total_quantity ?? 0),
+        })),
+      };
+    }
+
+    if (Array.isArray(res.by_category) && res.by_category.length > 0) {
+      return {
+        kind: "bar",
+        title: "Sales Revenue by Category (EGP)",
+        valueLabel: "Net Revenue",
+        unit: "EGP",
+        data: res.by_category.slice(0, 8).map((c: any) => ({
+          name: String(c.category || "Category"),
+          value: Number(c.net_revenue ?? 0),
+        })),
+      };
+    }
+
+    if (Array.isArray(res.by_day_of_week) && res.by_day_of_week.length > 0) {
+      return {
+        kind: "bar",
+        title: "Sales Seasonality by Day (EGP)",
+        valueLabel: "Net Revenue",
+        unit: "EGP",
+        data: res.by_day_of_week.map((d: any) => ({
+          name: String(d.day_of_week || "").slice(0, 3),
+          value: Number(d.net_revenue ?? 0),
+        })),
+      };
+    }
+
+    if (Array.isArray(res.segments) && res.segments.length > 0) {
+      return {
+        kind: "bar",
+        title: "Revenue by Customer Segment (EGP)",
+        valueLabel: "Net Revenue",
+        unit: "EGP",
+        data: res.segments.map((s: any) => ({
+          name: String(s.customer_segment || s.segment || "Segment"),
+          value: Number(s.net_revenue ?? 0),
+        })),
+      };
+    }
+
+    if (res.current_period && res.previous_period) {
+      const prevRev = Number(res.previous_period.net_revenue ?? 0);
+      const currRev = Number(res.current_period.net_revenue ?? 0);
+      const growth = res.growth_rates_pct?.net_revenue_growth_pct;
+      return {
+        kind: "bar",
+        title: "Sales Period Growth (EGP)",
+        subtitle:
+          growth !== undefined && growth !== null
+            ? `Net revenue change: ${growth}%`
+            : undefined,
+        valueLabel: "Net Revenue",
+        unit: "EGP",
+        data: [
+          { name: "Previous", value: prevRev },
+          { name: "Current", value: currRev },
+        ],
+      };
+    }
+
+    if (Array.isArray(res.forecasts) && res.forecasts.length > 0) {
+      return {
+        kind: "bar",
+        title: "Predicted Demand by Product (Units)",
+        subtitle: res.forecast_period
+          ? `Forecast period: ${res.forecast_period}`
+          : undefined,
+        valueLabel: "Predicted Demand",
+        unit: "units",
+        data: res.forecasts.slice(0, 8).map((f: any) => ({
+          name: String(f.product_id || "SKU"),
+          value: Number(f.predicted_demand ?? 0),
+        })),
+      };
+    }
+
+    if (res.gross_revenue !== undefined || res.net_revenue !== undefined) {
+      const rows = [
+        { name: "Gross Rev", value: Number(res.gross_revenue ?? 0) },
+        { name: "Discounts", value: Number(res.total_discount ?? 0) },
+        { name: "Net Rev", value: Number(res.net_revenue ?? 0) },
+      ].filter((d) => d.value > 0);
+      if (rows.length > 0) {
+        const subParts: string[] = [];
+        if (res.total_orders !== undefined) {
+          subParts.push(`Orders: ${Number(res.total_orders).toLocaleString()}`);
+        }
+        if (res.avg_order_value !== undefined) {
+          subParts.push(`AOV: ${Number(res.avg_order_value).toLocaleString()} EGP`);
+        }
+        return {
+          kind: "bar",
+          title: "Sales Revenue Breakdown (EGP)",
+          subtitle: subParts.length > 0 ? subParts.join(" • ") : undefined,
+          valueLabel: "Amount",
+          unit: "EGP",
+          data: rows,
+        };
+      }
+    }
+  }
+
+  return null;
 }
 
 function fmtCurrency(val: number): string {
@@ -176,6 +352,11 @@ export function DepartmentInsights({
     return [];
   }, [rawAgentResults]);
 
+  const salesChart = useMemo(
+    () => extractSalesChart(rawAgentResults),
+    [rawAgentResults]
+  );
+
   if (!finalData || summaries.length === 0) {
     if (finalData?.executive_summary) {
       return (
@@ -285,7 +466,8 @@ export function DepartmentInsights({
       {/* Side-by-Side Analytics Charts */}
       {(financeCostBars.length > 0 ||
         marketingChannels.length > 0 ||
-        inventoryWarehouses.length > 0) && (
+        inventoryWarehouses.length > 0 ||
+        salesChart !== null) && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {financeCostBars.length > 0 && (
             <div className="surface-card rounded-2xl p-5">
@@ -404,6 +586,94 @@ export function DepartmentInsights({
                       ))}
                     </Bar>
                   </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          )}
+
+          {salesChart && (
+            <div className="surface-card rounded-2xl p-5">
+              <div className="flex items-center justify-between gap-2 mb-4">
+                <div className="flex items-center gap-2 min-w-0">
+                  <TrendingUp className="w-4 h-4 text-sky-400 shrink-0" />
+                  <h3 className="text-sm font-bold truncate">
+                    {salesChart.title}
+                  </h3>
+                </div>
+                {salesChart.subtitle && (
+                  <span
+                    className="text-[13.5px] font-mono-num shrink-0"
+                    style={{ color: "var(--text-muted)" }}
+                  >
+                    {salesChart.subtitle}
+                  </span>
+                )}
+              </div>
+              <div className="h-56">
+                <ResponsiveContainer width="100%" height="100%">
+                  {salesChart.kind === "line" ? (
+                    <LineChart data={salesChart.data}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" />
+                      <XAxis dataKey="name" tick={{ fill: "#94a3b8", fontSize: 14 }} />
+                      <YAxis
+                        tickFormatter={fmtCurrency}
+                        tick={{ fill: "#94a3b8", fontSize: 14 }}
+                      />
+                      <Tooltip
+                        formatter={(val: number) => [
+                          `${val.toLocaleString()} ${salesChart.unit}`,
+                          salesChart.valueLabel,
+                        ]}
+                        contentStyle={{
+                          backgroundColor: "var(--bg-surface-elevated)",
+                          border: "1px solid var(--border-strong)",
+                          borderRadius: "12px",
+                          fontSize: "14.5px",
+                        }}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="value"
+                        stroke="#0ea5e9"
+                        strokeWidth={3}
+                        dot={{ r: 3, fill: "#0ea5e9" }}
+                        activeDot={{ r: 5 }}
+                      />
+                    </LineChart>
+                  ) : (
+                    <BarChart data={salesChart.data}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" />
+                      <XAxis dataKey="name" tick={{ fill: "#94a3b8", fontSize: 14 }} />
+                      <YAxis
+                        tickFormatter={fmtCurrency}
+                        tick={{ fill: "#94a3b8", fontSize: 14 }}
+                      />
+                      <Tooltip
+                        formatter={(val: number) => [
+                          `${val.toLocaleString()} ${salesChart.unit}`,
+                          salesChart.valueLabel,
+                        ]}
+                        contentStyle={{
+                          backgroundColor: "var(--bg-surface-elevated)",
+                          border: "1px solid var(--border-strong)",
+                          borderRadius: "12px",
+                          fontSize: "14.5px",
+                        }}
+                      />
+                      <Bar dataKey="value" radius={[8, 8, 0, 0]}>
+                        {salesChart.data.map((_, idx) => (
+                          <Cell
+                            key={idx}
+                            fill={
+                              idx === 0
+                                ? "#0ea5e9"
+                                : CHART_PALETTE[(idx + 2) % CHART_PALETTE.length]
+                            }
+                          />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  )}
                 </ResponsiveContainer>
               </div>
             </div>
