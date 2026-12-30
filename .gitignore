@@ -40,3 +40,4 @@ storage/
 frontend/node_modules/
 frontend/dist/
 *.tsbuildinfo
+logs/
