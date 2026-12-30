@@ -372,6 +372,74 @@ def _detect_overlapping_budget_periods(b_work: pd.DataFrame) -> list[str]:
     return overlaps
 
 
+def _infer_budget_period_label(start_ts: pd.Timestamp, end_ts: pd.Timestamp) -> str:
+    """Classify a budget interval into monthly, quarterly, annual, or custom."""
+    if pd.isna(start_ts) or pd.isna(end_ts) or end_ts < start_ts:
+        return "custom"
+    days = (end_ts - start_ts).days + 1
+    if 27 <= days <= 32:
+        return "monthly"
+    if 88 <= days <= 95:
+        return "quarterly"
+    if 360 <= days <= 370:
+        return "annual"
+    return "custom"
+
+
+def _extract_supplier_purchase_costs(
+    po_df: Optional[pd.DataFrame],
+) -> tuple[dict[str, float], list[dict[str, Any]]]:
+    """
+    Build per-product weighted-average unit_purchase_cost and per-(product, supplier)
+    breakdown from inventory.purchase_order_items (PostgreSQL).
+    """
+    if po_df is None or po_df.empty or "product_id" not in po_df.columns or "unit_cost" not in po_df.columns:
+        return {}, []
+
+    work = po_df.copy()
+    work["unit_cost"] = pd.to_numeric(work["unit_cost"], errors="coerce").fillna(0.0)
+    work["ordered_quantity"] = (
+        pd.to_numeric(work["ordered_quantity"], errors="coerce").fillna(0.0)
+        if "ordered_quantity" in work.columns
+        else 0.0
+    )
+    work["received_quantity"] = (
+        pd.to_numeric(work["received_quantity"], errors="coerce").fillna(0.0)
+        if "received_quantity" in work.columns
+        else 0.0
+    )
+    work["_qty"] = work["received_quantity"].where(work["received_quantity"] > 0, work["ordered_quantity"])
+    work["_cost_total"] = work["unit_cost"] * work["_qty"]
+
+    by_product: dict[str, float] = {}
+    for pid, grp in work.groupby("product_id"):
+        qty_sum = float(grp["_qty"].sum())
+        if qty_sum > 0:
+            by_product[str(pid)] = round(float(grp["_cost_total"].sum()) / qty_sum, 2)
+        else:
+            by_product[str(pid)] = round(float(grp["unit_cost"].mean()), 2)
+
+    supplier_rows: list[dict[str, Any]] = []
+    group_cols = ["product_id", "supplier_id"] if "supplier_id" in work.columns else ["product_id"]
+    for keys, grp in work.groupby(group_cols):
+        qty_sum = float(grp["_qty"].sum())
+        unit_pc = (
+            round(float(grp["_cost_total"].sum()) / qty_sum, 2)
+            if qty_sum > 0
+            else round(float(grp["unit_cost"].mean()), 2)
+        )
+        item: dict[str, Any] = {
+            "product_id": str(keys[0]) if isinstance(keys, tuple) else str(keys),
+            "supplier_id": str(keys[1]) if isinstance(keys, tuple) and len(keys) > 1 else None,
+            "unit_purchase_cost": unit_pc,
+            "ordered_quantity": int(grp["ordered_quantity"].sum()),
+            "received_quantity": int(grp["received_quantity"].sum()),
+        }
+        supplier_rows.append(item)
+
+    return by_product, supplier_rows
+
+
 def _aggregate_budgets(
     work: pd.DataFrame,
     budgets_df: Optional[pd.DataFrame],
@@ -462,6 +530,16 @@ def _aggregate_budgets(
         total_allocated_tracked = 0.0
         total_tracked_spend = 0.0
 
+        budget_period = {
+            "start_date": q_start.strftime("%Y-%m-%d") if pd.notna(q_start) else None,
+            "end_date": q_end.strftime("%Y-%m-%d") if pd.notna(q_end) else None,
+            "label": _infer_budget_period_label(q_start, q_end),
+        }
+        budget_allocation_limits = {
+            str(dept): round(float(allocated), 2)
+            for dept, allocated in dept_allocated.items()
+        }
+
         for dept, allocated in dept_allocated.items():
             dept_str = str(dept)
             dept_key = dept_str.strip().lower()
@@ -477,6 +555,8 @@ def _aggregate_budgets(
                         "allocated_budget": alloc_val,
                         "actual_spend": None,
                         "remaining_budget": None,
+                        "available_budget": None,
+                        "budget_period": budget_period,
                         "utilization_pct": None,
                         "is_over_budget": None,
                         "status": "unavailable",
@@ -486,6 +566,8 @@ def _aggregate_budgets(
                     "allocated": alloc_val,
                     "actual": None,
                     "variance": None,
+                    "available_budget": None,
+                    "budget_period": budget_period,
                     "utilization_pct": None,
                     "status": "unavailable",
                 }
@@ -500,6 +582,8 @@ def _aggregate_budgets(
                         "allocated_budget": alloc_val,
                         "actual_spend": act_val,
                         "remaining_budget": None,
+                        "available_budget": None,
+                        "budget_period": budget_period,
                         "utilization_pct": None,
                         "is_over_budget": None,
                         "status": "overlap_unverified",
@@ -509,6 +593,8 @@ def _aggregate_budgets(
                     "allocated": alloc_val,
                     "actual": act_val,
                     "variance": None,
+                    "available_budget": None,
+                    "budget_period": budget_period,
                     "utilization_pct": None,
                     "status": "overlap_unverified",
                 }
@@ -525,6 +611,8 @@ def _aggregate_budgets(
                     "allocated_budget": alloc_val,
                     "actual_spend": act_val,
                     "remaining_budget": variance,
+                    "available_budget": variance,
+                    "budget_period": budget_period,
                     "utilization_pct": util_pct,
                     "is_over_budget": variance < 0,
                     "status": "over_budget" if variance < 0 else "within_budget",
@@ -534,19 +622,27 @@ def _aggregate_budgets(
                 "allocated": alloc_val,
                 "actual": act_val,
                 "variance": variance,
+                "available_budget": variance,
+                "budget_period": budget_period,
                 "utilization_pct": util_pct,
                 "status": "over_budget" if variance < 0 else "within_budget",
             }
 
         budget_verified = len(overlapping_depts) == 0 and len(unmapped_departments) == 0
+        total_variance_val = (
+            round(total_allocated_tracked - total_tracked_spend, 2)
+            if not overlapping_depts
+            else None
+        )
         budget_analysis = {
             "source": "database_budgets",
+            "budget_period": budget_period,
             "total_allocated": round(total_allocated_tracked, 2),
             "total_allocated_including_unverified": round(total_allocated_all, 2),
             "total_actual_spend": round(total_tracked_spend, 2),
-            "total_variance": round(total_allocated_tracked - total_tracked_spend, 2)
-            if not overlapping_depts
-            else None,
+            "total_variance": total_variance_val,
+            "available_budget": total_variance_val,
+            "budget_allocation_limits": budget_allocation_limits,
             "overall_utilization_pct": round(
                 (total_tracked_spend / total_allocated_tracked) * 100, 2
             )
@@ -647,6 +743,7 @@ def _aggregate_time_series(
             refunds=("refunds", "sum"),
             revenue=("revenue", "sum"),
             cogs=("product_cost", "sum"),
+            shipping_cost=("shipping_cost", "sum"),
             fulfillment_cost=("fulfillment_cost", "sum"),
             overhead_cost=("overhead_cost", "sum"),
             marketing_cost=("marketing_cost", "sum"),
@@ -773,6 +870,7 @@ def _compute_expense_trends_and_projection(
 def _aggregate_products(
     work: pd.DataFrame,
     has_units_sold: bool,
+    po_unit_costs: Optional[dict[str, float]] = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """
     Compute `product_unit_economics` and `product_profitability`, excluding zero-sales
@@ -803,6 +901,7 @@ def _aggregate_products(
             refunds=("refunds", "sum"),
             revenue=("revenue", "sum"),
             cogs=("product_cost", "sum"),
+            shipping_cost=("shipping_cost", "sum"),
             fulfillment_cost=("fulfillment_cost", "sum"),
             marketing_cost=("marketing_cost", "sum"),
             overhead_cost=("overhead_cost", "sum"),
@@ -833,11 +932,18 @@ def _aggregate_products(
 
         avg_unit_price = round(rev / units, 2) if units > 0 else 0.0
         unit_cogs = round(cogs / units, 2) if units > 0 else 0.0
+        unit_shipping = round(float(row["shipping_cost"]) / units, 2) if units > 0 else 0.0
         unit_fulfillment = round(fulfill / units, 2) if units > 0 else 0.0
         unit_contribution = round(avg_unit_price - (unit_cogs + unit_fulfillment), 2)
         net_margin = round((net_prof / rev) * 100, 2) if rev > 0 else 0.0
         discount_pct = (
             round((float(row["discounts"]) / gross_rev) * 100, 2) if gross_rev > 0 else 0.0
+        )
+        pid_str = str(row["product_id"])
+        unit_purchase_cost = (
+            po_unit_costs[pid_str]
+            if po_unit_costs and pid_str in po_unit_costs
+            else unit_cogs
         )
 
         econ_item: dict[str, Any] = {
@@ -845,6 +951,8 @@ def _aggregate_products(
             "units_sold": units,
             "avg_unit_price": avg_unit_price,
             "unit_cogs": unit_cogs,
+            "unit_purchase_cost": unit_purchase_cost,
+            "unit_shipping_cost": unit_shipping,
             "unit_fulfillment_cost": unit_fulfillment,
             "unit_contribution_margin": unit_contribution,
             "discount_rate_pct": discount_pct,
@@ -852,6 +960,7 @@ def _aggregate_products(
             "total_expenses": round(total_exp, 2),
             "net_profit": round(net_prof, 2),
             "net_margin_pct": net_margin,
+            "product_profit_margin": net_margin,
             "profitability_verified": profitability_verified,
             "is_unknown_product": is_unknown_product,
         }
@@ -905,8 +1014,11 @@ def _build_cost_parameters(work: pd.DataFrame) -> dict[str, Any]:
         if tot_gross_rev > 0
         else 0.0,
         "variable_cost_ratio": round((tot_cogs + tot_fulfill) / tot_rev, 4) if tot_rev > 0 else 0.0,
+        "fixed_operational_costs": round(tot_overhead, 2),
+        "variable_operational_costs": round(tot_cogs + tot_fulfill, 2),
         "fixed_overhead_total": round(tot_overhead, 2),
         "marketing_spend_total": round(tot_mkt, 2),
+        "minimum_cash_reserve": None,
     }
 
 
@@ -942,8 +1054,11 @@ def build_structured_finance_data(
     work, has_units_sold = _prepare_finance_frame(df)
     daily_records = _aggregate_time_series(work, group_col="day", output_col="date")
     monthly_records = _aggregate_time_series(work, group_col="month", output_col="month")
-    product_unit_economics, _ = _aggregate_products(work, has_units_sold=has_units_sold)
-    department_budgets, _ = _aggregate_budgets(
+    po_unit_costs, supplier_purchase_costs = _extract_supplier_purchase_costs(po_df)
+    product_unit_economics, _ = _aggregate_products(
+        work, has_units_sold=has_units_sold, po_unit_costs=po_unit_costs
+    )
+    department_budgets, budget_analysis = _aggregate_budgets(
         work,
         budgets_df=budgets_df,
         po_df=po_df,
@@ -952,6 +1067,9 @@ def build_structured_finance_data(
         query_start_date=query_start_date,
         query_end_date=query_end_date,
     )
+    cost_params = _build_cost_parameters(work)
+    if budget_analysis.get("budget_allocation_limits"):
+        cost_params["budget_allocation_limits"] = budget_analysis["budget_allocation_limits"]
 
     return {
         "historical_financials": {
@@ -959,8 +1077,9 @@ def build_structured_finance_data(
             "monthly": monthly_records,
         },
         "product_unit_economics": product_unit_economics,
+        "supplier_unit_purchase_costs": supplier_purchase_costs,
         "department_budgets": department_budgets,
-        "cost_parameters": _build_cost_parameters(work),
+        "cost_parameters": cost_params,
         "cost_coverage": _compute_cost_coverage(work),
         "data_coverage": _compute_data_coverage(
             work,
@@ -1038,8 +1157,9 @@ def compute_financial_metrics(
 
     daily_records = _aggregate_time_series(work, group_col="day", output_col="date")
     monthly_records = _aggregate_time_series(work, group_col="month", output_col="month")
+    po_unit_costs, supplier_purchase_costs = _extract_supplier_purchase_costs(po_df)
     product_unit_economics, product_profitability = _aggregate_products(
-        work, has_units_sold=has_units_sold
+        work, has_units_sold=has_units_sold, po_unit_costs=po_unit_costs
     )
     department_budgets, budget_analysis = _aggregate_budgets(
         work,
@@ -1157,14 +1277,19 @@ def compute_financial_metrics(
 
     anomalies.extend(expense_trends.get("expense_spikes", []))
 
+    cost_params = _build_cost_parameters(work)
+    if budget_analysis.get("budget_allocation_limits"):
+        cost_params["budget_allocation_limits"] = budget_analysis["budget_allocation_limits"]
+
     structured_data = {
         "historical_financials": {
             "daily": daily_records,
             "monthly": monthly_records,
         },
         "product_unit_economics": product_unit_economics,
+        "supplier_unit_purchase_costs": supplier_purchase_costs,
         "department_budgets": department_budgets,
-        "cost_parameters": _build_cost_parameters(work),
+        "cost_parameters": cost_params,
         "cost_coverage": cost_coverage,
         "data_coverage": data_coverage,
         "data_quality": data_quality,

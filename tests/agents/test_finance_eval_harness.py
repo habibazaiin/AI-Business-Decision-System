@@ -130,7 +130,7 @@ def test_eval_bilingual_tool_selection_benchmark(case: dict):
         task_description=case["objective"],
         user_request=case["user_request"],
         objective=case["objective"],
-        context={"start_date": "2026-10-01", "end_date": "2026-12-13"},
+        context={"start_date": "2017-09-01", "end_date": "2017-11-21"},
         data_references=["sales.orders", "finance.expense_transactions", "finance.budgets"],
         constraints={},
         agent_name="FinanceAgent",

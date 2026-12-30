@@ -844,18 +844,19 @@ def test_tool_schema_and_date_resolver():
 
 @requires_db
 def test_supabase_finance_budget_and_shared_queries():
-    df = load_finance_dataframe(start_date="2026-10-01", end_date="2026-12-13")
-    budgets_df = load_budgets_dataframe(start_date="2026-10-01", end_date="2026-12-13")
-    inv_df = fetch_inventory_valuation_snapshot(as_of_date="2026-12-13")
-    po_df = fetch_purchase_orders_summary(start_date="2026-11-01", end_date="2026-11-30")
+    df = load_finance_dataframe(start_date="2017-09-01", end_date="2017-11-21")
+    budgets_df = load_budgets_dataframe(start_date="2017-09-01", end_date="2017-11-21")
+    inv_df = fetch_inventory_valuation_snapshot(as_of_date="2018-09-03")
+    po_df = fetch_purchase_orders_summary(start_date="2017-10-01", end_date="2017-10-31")
 
-    assert not df.empty, "Expected financial rows from Supabase for Q4 2026"
+    assert not df.empty, "Expected financial rows from Supabase for Sep-Nov 2017"
     assert not budgets_df.empty, "Expected departmental budgets from finance.budgets"
     assert set(budgets_df["department"].unique()) == {
-        "Marketing",
-        "Logistics",
-        "Operations",
-        "Procurement",
+        "administration",
+        "inventory",
+        "marketing",
+        "operations",
+        "sales",
     }
     assert not inv_df.empty and inv_df["inventory_capital_egp"].sum() > 0
     assert not po_df.empty and po_df["po_ordered_cost_egp"].sum() > 0
@@ -863,17 +864,17 @@ def test_supabase_finance_budget_and_shared_queries():
 
 @requires_db
 def test_financial_analytics_comparison_and_simulation_supabase():
-    df_oct = load_finance_dataframe(start_date="2026-10-01", end_date="2026-10-31")
-    df_nov = load_finance_dataframe(start_date="2026-11-01", end_date="2026-11-30")
-    budgets_nov = load_budgets_dataframe(start_date="2026-11-01", end_date="2026-11-30")
-    po_nov = fetch_purchase_orders_summary(start_date="2026-11-01", end_date="2026-11-30")
+    df_oct = load_finance_dataframe(start_date="2017-09-01", end_date="2017-09-30")
+    df_nov = load_finance_dataframe(start_date="2017-10-01", end_date="2017-10-31")
+    budgets_nov = load_budgets_dataframe(start_date="2017-10-01", end_date="2017-10-31")
+    po_nov = fetch_purchase_orders_summary(start_date="2017-10-01", end_date="2017-10-31")
 
     metrics = compute_financial_metrics(
         df_nov,
         budgets_df=budgets_nov,
         po_df=po_nov,
-        query_start_date="2026-11-01",
-        query_end_date="2026-11-30",
+        query_start_date="2017-10-01",
+        query_end_date="2017-10-31",
     )
     pnl = metrics["pnl"]
     assert pnl["total_revenue"] > 0
@@ -894,10 +895,10 @@ def test_finance_agent_deterministic_and_structured_data():
         request_id="req_fin_001",
         task_id="task_fin_supabase_001",
         task_type="financial_analysis",
-        task_description="Analyze Q4 2026 P&L, budget variance, and product unit economics.",
-        user_request="How is our financial profitability and budget performance in Q4 2026?",
-        objective="Evaluate Q4 2026 net profitability and output structured data for ML and OR.",
-        context={"start_date": "2026-10-01", "end_date": "2026-12-13"},
+        task_description="Analyze Sep-Nov 2017 P&L, budget variance, and product unit economics.",
+        user_request="How is our financial profitability and budget performance in Sep-Nov 2017?",
+        objective="Evaluate Sep-Nov 2017 net profitability and output structured data for ML and OR.",
+        context={"start_date": "2017-09-01", "end_date": "2017-11-21"},
         data_references=[
             "sales.orders",
             "sales.order_items",
@@ -925,7 +926,7 @@ def test_finance_agent_deterministic_and_structured_data():
     assert "product_unit_economics" in output.data
     assert "unit_contribution_margin" in output.data["product_unit_economics"][0]
     assert "department_budgets" in output.data
-    assert len(output.data["department_budgets"]) == 4
+    assert len(output.data["department_budgets"]) == 5
     assert "cost_parameters" in output.data
     assert "cost_coverage" in output.data
     assert "data_coverage" in output.data
@@ -938,13 +939,13 @@ def test_finance_agent_single_product_filter_supabase():
         request_id="req_fin_002",
         task_id="task_fin_supabase_prod001",
         task_type="product_profitability",
-        task_description="Evaluate 2026 profitability for PROD_001.",
-        user_request="Is PROD_001 profitable in 2026?",
-        objective="Assess unit economics and net margin for PROD_001.",
+        task_description="Evaluate 2017 profitability for a real product.",
+        user_request="Is product 4244733e06e7ecb4970a6e2683c13e61 profitable in 2017?",
+        objective="Assess unit economics and net margin for product 4244733e06e7ecb4970a6e2683c13e61.",
         context={
-            "start_date": "2026-01-01",
-            "end_date": "2026-12-13",
-            "product_id": "PROD_001",
+            "start_date": "2017-01-01",
+            "end_date": "2017-11-21",
+            "product_id": "4244733e06e7ecb4970a6e2683c13e61",
         },
         data_references=["sales.order_items", "finance.product_cost_history"],
         constraints={},
@@ -955,7 +956,7 @@ def test_finance_agent_single_product_filter_supabase():
 
     assert output.status == "completed"
     assert len(output.metrics["top_products"]) == 1
-    assert output.metrics["top_products"][0]["product_id"] == "PROD_001"
+    assert output.metrics["top_products"][0]["product_id"] == "4244733e06e7ecb4970a6e2683c13e61"
     assert len(output.data["product_unit_economics"]) == 1
 
 
