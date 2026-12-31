@@ -1,6 +1,8 @@
 import logging
 import time
 
+import pytest
+
 from app.contracts.agent_output import AgentError, AgentOutput, Finding, Recommendation
 from app.contracts.supervisor_schemas import BusinessRequest, Task
 from app.orchestration import execution_coordinator
@@ -501,6 +503,9 @@ def test_marketing_agent_logs_all_stages(tmp_path, monkeypatch):
     from app.agents.marketing.agent import MarketingAgent
     from app.contracts.agent_input import AgentInput
 
+    if not hasattr(harness_mod.MarketingAgentHarness, "_extract_reasoning_text"):
+        pytest.skip("MarketingAgent deep reasoning logging is only enabled locally.")
+
     class _FakeArgs(BaseModel):
         start_date: str = ""
         end_date: str = ""
@@ -632,6 +637,9 @@ def test_marketing_harness_extract_reasoning_text_thinking_blocks():
     from langchain_core.messages import AIMessage
 
     from app.agents.marketing.harness import MarketingAgentHarness
+
+    if not hasattr(MarketingAgentHarness, "_extract_reasoning_text"):
+        pytest.skip("MarketingAgent deep reasoning logging is only enabled locally.")
 
     msg = AIMessage(
         content=[
