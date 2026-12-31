@@ -3,6 +3,7 @@ name = "ai-business-decision-system"
 version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = [
+    "fastapi>=0.170.9",
     "langchain-groq>=1.2.1",
     "langchain-openai>=1.8.11",
     "langgraph>=1.3.5",
@@ -11,7 +12,10 @@ dependencies = [
     "psycopg[binary]>=3.3.11",
     "pydantic>=2.14.4",
     "python-dotenv>=1.2.4",
+    "qdrant-client>=1.21.0",
+    "sentence-transformers>=6.3.0",
     "sqlalchemy>=2.1.10",
+    "uvicorn>=0.58.0",
 ]
 
 [tool.pytest.ini_options]
