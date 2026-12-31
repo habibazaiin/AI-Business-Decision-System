@@ -40,3 +40,14 @@ storage/
 frontend/node_modules/
 frontend/dist/
 *.tsbuildinfo
+
+
+# real data files
+build_data_mapping.py
+extract_olist_sample.py
+generate_data.py
+generate_synthesis_data.py
+generate_synthetic_data_v2.py
+inspect_olist.py
+profile_olist_sample.py
+project_structure.txt
