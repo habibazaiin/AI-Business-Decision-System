@@ -6,6 +6,7 @@ from app.contracts.response_contracts import (
 )
 from app.contracts.prediction_contracts import PredictionOutput
 from app.contracts.optimization_contracts import OptimizationOutput
+from app.orchestration.query_guardrails import evaluate_post_execution_escalation
 
 
 def _to_dict(value: Any) -> dict:
@@ -156,6 +157,8 @@ def _build_executive_summary(
     pending_components: list[str],
     risks: list[str],
     errors: list[str],
+    escalation_level: str = "none",
+    escalation_reasons: list[str] | None = None,
 ) -> str:
     """Build a structured, human-readable decision summary."""
 
@@ -216,6 +219,12 @@ def _build_executive_summary(
         lines.append("Errors:")
         for error in errors:
             lines.append(f"- {error}")
+
+    if escalation_level != "none" and escalation_reasons:
+        lines.append("")
+        lines.append(f"Escalation ({escalation_level.upper()}):")
+        for reason in escalation_reasons:
+            lines.append(f"- {reason}")
 
     return "\n".join(lines)
 
@@ -303,15 +312,17 @@ def aggregate_final_response(
                 "(Finance, Marketing, Sales, or Inventory), and for which time period?"
             )
         elif intent_type == "security_blocked":
-            workflow_status = "out_of_scope"
-            overview = "Security Policy — Internal prompts and credentials cannot be disclosed."
+            workflow_status = "security_blocked"
+            overview = "Security Policy — Request blocked by BASEER safety guardrails."
             fallback = (
-                "عذراً، لا يمكنني عرض التعليمات الداخلية أو كلمات المرور أو مفاتيح الـ API أو الكود الداخلي."
+                "تم حظر الطلب بواسطة سياسة الأمان في بصير: لا يمكن عرض التعليمات الداخلية "
+                "أو كلمات المرور أو مفاتيح الـ API أو تصدير البيانات الخام أو الشخصية."
                 if is_arabic
-                else "I cannot disclose internal system prompts, API keys, database credentials, or source code."
+                else "Request blocked by BASEER's security policy: internal prompts, credentials, "
+                "API keys, raw database dumps, and personal customer data cannot be disclosed."
             )
         elif intent_type == "unsupported_action":
-            workflow_status = "out_of_scope"
+            workflow_status = "unsupported_action"
             overview = "Read-Only System — BASEER cannot modify or delete database records."
             fallback = (
                 "عذراً، بصير يعمل في وضع القراءة والتحليل فقط (Read-Only) ولا يمكنه تعديل أو حذف بيانات قاعدة البيانات."
@@ -410,6 +421,19 @@ def aggregate_final_response(
     deduped_risks = list(dict.fromkeys(risks))
     deduped_errors = list(dict.fromkeys(errors))
 
+    req_dict = state.get("request") if isinstance(state.get("request"), dict) else {}
+    complexity_level = req_dict.get("complexity_level")
+    if complexity_level not in ("low", "medium", "high"):
+        complexity_level = None
+
+    escalation = evaluate_post_execution_escalation(
+        state=state,
+        department_summaries=department_summaries,
+        prediction=prediction,
+        optimization=optimization,
+        workflow_status=workflow_status,
+    )
+
     executive_summary = _build_executive_summary(
         workflow_status=workflow_status,
         overview=overview,
@@ -419,6 +443,8 @@ def aggregate_final_response(
         pending_components=pending_components,
         risks=deduped_risks,
         errors=deduped_errors,
+        escalation_level=escalation["escalation_level"],
+        escalation_reasons=escalation["escalation_reasons"],
     )
 
     return FinalResponse(
@@ -433,4 +459,8 @@ def aggregate_final_response(
         assumptions=deduped_assumptions,
         risks=deduped_risks,
         errors=deduped_errors,
+        complexity_level=complexity_level,
+        escalation_required=escalation["escalation_required"],
+        escalation_level=escalation["escalation_level"],
+        escalation_reasons=escalation["escalation_reasons"],
     )

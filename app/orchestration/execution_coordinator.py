@@ -1,4 +1,5 @@
 
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Callable, Optional, Any
 
@@ -9,6 +10,10 @@ from app.contracts.agent_output import AgentOutput
 from app.orchestration.input_builder import build_agent_input
 from app.orchestration.agent_executor_registry import get_agent_executor
 from app.orchestration.request_understanding import _compact_memory_context
+from app.orchestration.workflow_logger import extract_agent_trace_details
+from app.shared.logging import get_agent_logger
+
+_ORCHESTRATION_AGENT_NAMESPACE = "app.orchestration.agents"
 
 
 def _emit_task_event(
@@ -98,6 +103,14 @@ def _mark_blocked_tasks(
         blocked.add(task_id)
 
         _update_task_state(task, state)
+        get_agent_logger(
+            task.assigned_agent or "UnknownAgent",
+            logger_namespace=_ORCHESTRATION_AGENT_NAMESPACE,
+        ).blocked(
+            dependencies,
+            request_id=(state or {}).get("request_id", ""),
+            task_id=task_id,
+        )
         _emit_task_event(
             on_task_event,
             {
@@ -258,6 +271,7 @@ def execute_tasks(
 
             # 4. Submit ready tasks in parallel
             futures = {}
+            task_start_times: dict[str, float] = {}
 
             for task in ready_tasks:
 
@@ -280,7 +294,17 @@ def execute_tasks(
                     )
 
                 task.status = "running"
+                task_start_times[task.task_id] = time.perf_counter()
                 _update_task_state(task, state)
+                get_agent_logger(
+                    task.assigned_agent or "UnknownAgent",
+                    logger_namespace=_ORCHESTRATION_AGENT_NAMESPACE,
+                ).start(
+                    request_id=request_id,
+                    task_id=task.task_id,
+                    task_type=task.required_capability,
+                    message=task.description,
+                )
                 _emit_task_event(
                     on_task_event,
                     {
@@ -289,6 +313,7 @@ def execute_tasks(
                         "agent_name": task.assigned_agent,
                         "capability": task.required_capability,
                         "dependencies": task.dependencies,
+                        "description": task.description,
                     },
                 )
 
@@ -306,6 +331,12 @@ def execute_tasks(
             for future in as_completed(futures):
 
                 task = futures[future]
+                started_at = task_start_times.get(task.task_id)
+                duration_s = (
+                    round(time.perf_counter() - started_at, 2)
+                    if started_at is not None
+                    else 0.0
+                )
 
                 try:
                     result = future.result()
@@ -323,7 +354,31 @@ def execute_tasks(
                             "agent_results", {}
                         )[task.task_id] = result
 
+                    trace_details = extract_agent_trace_details(
+                        agent_name=task.assigned_agent or result.agent_name,
+                        task_type=task.required_capability,
+                        result=result,
+                    )
+
                     _update_task_state(task, state)
+                    agent_log = get_agent_logger(
+                        task.assigned_agent or result.agent_name,
+                        logger_namespace=_ORCHESTRATION_AGENT_NAMESPACE,
+                    )
+                    if trace_details["tools_used"]:
+                        agent_log.stage(
+                            "tools",
+                            f"used {trace_details['tools_used']}",
+                            request_id=request_id,
+                            task_id=task.task_id,
+                        )
+                    agent_log.completed(
+                        request_id=request_id,
+                        task_id=task.task_id,
+                        status=result.status,
+                        duration_s=duration_s,
+                        tools_used=trace_details["tools_used"],
+                    )
                     _emit_task_event(
                         on_task_event,
                         {
@@ -332,6 +387,8 @@ def execute_tasks(
                             "agent_name": task.assigned_agent,
                             "status": result.status,
                             "summary": result.summary,
+                            "duration_s": duration_s,
+                            "tools_used": trace_details["tools_used"],
                         },
                     )
 
@@ -343,6 +400,15 @@ def execute_tasks(
                     del pending[task.task_id]
 
                     _update_task_state(task, state)
+                    get_agent_logger(
+                        task.assigned_agent or "UnknownAgent",
+                        logger_namespace=_ORCHESTRATION_AGENT_NAMESPACE,
+                    ).failed(
+                        error,
+                        request_id=request_id,
+                        task_id=task.task_id,
+                        duration_s=duration_s,
+                    )
                     _emit_task_event(
                         on_task_event,
                         {
@@ -350,6 +416,7 @@ def execute_tasks(
                             "task_id": task.task_id,
                             "agent_name": task.assigned_agent,
                             "error": str(error),
+                            "duration_s": duration_s,
                         },
                     )
 

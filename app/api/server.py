@@ -25,6 +25,12 @@ from app.orchestration.llm_config import (
 from app.orchestration.response_aggregator import aggregate_final_response
 from app.orchestration.run_supervisor import stream_supervisor
 from app.orchestration.supervisor_graph import get_supervisor_mermaid
+from app.orchestration.workflow_logger import (
+    WorkflowTraceLogger,
+    list_run_logs,
+    read_run_log,
+)
+from app.shared.logging import configure_logging
 
 load_dotenv()
 
@@ -33,6 +39,7 @@ memory_service = MemoryService()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    configure_logging()
     yield
     memory_service.close()
 
@@ -122,6 +129,19 @@ def get_mermaid_diagram():
     return {"mermaid": get_supervisor_mermaid()}
 
 
+@app.get("/api/logs")
+def get_workflow_logs(limit: int = 30):
+    return {"logs": list_run_logs(limit=limit)}
+
+
+@app.get("/api/logs/{filename}")
+def get_workflow_log_detail(filename: str):
+    content = read_run_log(filename)
+    if content is None:
+        raise HTTPException(status_code=404, detail="Log file not found")
+    return {"filename": filename, "content": content}
+
+
 @app.get("/api/memory/workflows")
 def list_memory_workflows():
     try:
@@ -175,6 +195,14 @@ async def stream_workflow(body: WorkflowRunRequest):
         loop.call_soon_threadsafe(queue.put_nowait, (event_type, data))
 
     def worker() -> None:
+        trace_logger = WorkflowTraceLogger(user_query=query)
+        trace_logger.start()
+        final_state: dict[str, Any] = {}
+
+        def handle_task_event(evt: dict[str, Any]) -> None:
+            trace_logger.log_task_event(evt)
+            push_event("task_event", evt)
+
         try:
             llm = get_llm()
             resolver = None
@@ -190,16 +218,16 @@ async def stream_workflow(body: WorkflowRunRequest):
 
             push_event("workflow_started", {"user_query": query})
 
-            final_state: dict[str, Any] = {}
             for node_name, node_update, merged_state in stream_supervisor(
                 llm=llm,
                 user_query=query,
                 optimization_engine=preview_engine,
                 memory_resolver=resolver,
                 memory_manager=manager,
-                on_task_event=lambda evt: push_event("task_event", evt),
+                on_task_event=handle_task_event,
             ):
                 final_state = merged_state
+                trace_logger.log_node_completed(node_name, node_update, merged_state)
                 push_event(
                     "node_completed",
                     {
@@ -213,7 +241,12 @@ async def stream_workflow(body: WorkflowRunRequest):
             # always renders simulated scenarios even if the query omitted "optimize".
             is_non_analysis = (
                 final_state.get("final_response_data", {}).get("workflow_status")
-                in ("out_of_scope", "needs_clarification")
+                in (
+                    "out_of_scope",
+                    "needs_clarification",
+                    "security_blocked",
+                    "unsupported_action",
+                )
                 or final_state.get("request", {}).get("intent_type")
                 in (
                     "greeting_or_help",
@@ -264,10 +297,16 @@ async def stream_workflow(body: WorkflowRunRequest):
                     final_resp.executive_summary or final_resp.overview
                 )
 
-            push_event("workflow_completed", _json_safe(final_state))
+            log_path = trace_logger.finish(final_state=final_state)
+            payload = _json_safe(final_state)
+            if log_path is not None:
+                payload["log_file"] = str(log_path)
+            push_event("workflow_completed", payload)
         except Exception as exc:
+            trace_logger.finish(final_state=final_state, error=exc)
             push_event("workflow_error", {"error": str(exc)})
         finally:
+            trace_logger.finish(final_state=final_state)
             loop.call_soon_threadsafe(queue.put_nowait, None)
 
     threading.Thread(target=worker, daemon=True).start()

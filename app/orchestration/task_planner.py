@@ -123,9 +123,30 @@ def create_execution_plan(
         for agent, info in active_registry.items()
     }
 
+    complexity_level = getattr(request, "complexity_level", "medium")
+    complexity_score = getattr(request, "complexity_score", 3)
+    if complexity_level == "low":
+        complexity_guidance = (
+            "Keep the plan minimal: prefer 1 focused task unless a second "
+            "distinct capability is explicitly required by the objective."
+        )
+    elif complexity_level == "high":
+        complexity_guidance = (
+            "Model cross-department DAG dependencies carefully and cover all "
+            "requested departments needed for downstream prediction or optimization."
+        )
+    else:
+        complexity_guidance = (
+            "Create only the necessary per-department tasks and consolidate "
+            "overlapping analyses at the same dependency level."
+        )
+
     prompt = f"""
 You are a Business Task Planning component
 inside an AI-powered Business Decision System.
+
+Query Complexity: {complexity_level.upper()} (score={complexity_score}/10)
+Adaptive Planning Guidance: {complexity_guidance}
 
 Business Request:
 {request.model_dump_json(indent=2)}

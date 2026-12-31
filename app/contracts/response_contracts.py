@@ -40,6 +40,8 @@ class FinalResponse(BaseModel):
         "failed",
         "out_of_scope",
         "needs_clarification",
+        "security_blocked",
+        "unsupported_action",
     ]
 
     overview: str = ""
@@ -63,3 +65,11 @@ class FinalResponse(BaseModel):
     risks: list[str] = Field(default_factory=list)
 
     errors: list[str] = Field(default_factory=list)
+
+    complexity_level: Literal["low", "medium", "high"] | None = None
+
+    escalation_required: bool = False
+
+    escalation_level: Literal["none", "advisory", "required"] = "none"
+
+    escalation_reasons: list[str] = Field(default_factory=list)

@@ -2,6 +2,7 @@ import argparse
 import logging
 import sys
 from collections import defaultdict
+from pathlib import Path
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -17,6 +18,8 @@ from app.orchestration.run_supervisor import (
     get_supervisor_mermaid,
     stream_supervisor,
 )
+from app.orchestration.workflow_logger import WorkflowTraceLogger
+from app.shared.logging import configure_logging
 
 
 def list_stored_workflows(store: BusinessMemoryStore) -> None:
@@ -58,35 +61,51 @@ def _run_with_streaming(
 ) -> dict:
     """Run the LangGraph supervisor while printing node progress live."""
     print("\nRunning LangGraph supervisor workflow...")
+    trace_logger = WorkflowTraceLogger(user_query=query)
+    trace_logger.start()
     final_state: dict = {}
 
-    for node_name, update, merged_state in stream_supervisor(
-        llm=llm,
-        user_query=query,
-        memory_resolver=memory_resolver,
-        memory_manager=memory_manager,
-    ):
-        final_state = merged_state
-        extra = ""
-        if node_name == "resolve_memory":
-            status = merged_state.get("memory_context", {}).get(
-                "resolution_status", "not_needed"
-            )
-            extra = f" (status={status})"
-        elif node_name == "plan_tasks":
-            extra = f" ({len(update.get('execution_plan', []))} task(s))"
-        elif node_name == "route_tasks":
-            extra = f" -> {update.get('selected_agents', [])}"
-        elif node_name == "aggregate_response":
-            wf_status = merged_state.get("final_response_data", {}).get(
-                "workflow_status", "unknown"
-            )
-            extra = f" (workflow_status={wf_status})"
-        elif node_name == "save_memory":
-            saved = merged_state.get("memory_context", {}).get("saved_memory_ids")
-            if saved is not None:
-                extra = f" (saved={len(saved)})"
-        print(f"  [LangGraph] Completed node: {node_name}{extra}", flush=True)
+    try:
+        for node_name, update, merged_state in stream_supervisor(
+            llm=llm,
+            user_query=query,
+            memory_resolver=memory_resolver,
+            memory_manager=memory_manager,
+            on_task_event=trace_logger.log_task_event,
+        ):
+            final_state = merged_state
+            trace_logger.log_node_completed(node_name, update, merged_state)
+            extra = ""
+            if node_name == "resolve_memory":
+                status = merged_state.get("memory_context", {}).get(
+                    "resolution_status", "not_needed"
+                )
+                extra = f" (status={status})"
+            elif node_name == "plan_tasks":
+                extra = f" ({len(update.get('execution_plan', []))} task(s))"
+            elif node_name == "route_tasks":
+                extra = f" -> {update.get('selected_agents', [])}"
+            elif node_name == "aggregate_response":
+                wf_status = merged_state.get("final_response_data", {}).get(
+                    "workflow_status", "unknown"
+                )
+                extra = f" (workflow_status={wf_status})"
+            elif node_name == "save_memory":
+                saved = merged_state.get("memory_context", {}).get("saved_memory_ids")
+                if saved is not None:
+                    extra = f" (saved={len(saved)})"
+            print(f"  [LangGraph] Completed node: {node_name}{extra}", flush=True)
+    except Exception as exc:
+        trace_logger.finish(final_state=final_state, error=exc)
+        raise
+    finally:
+        log_path = trace_logger.finish(final_state=final_state)
+        if log_path is not None:
+            try:
+                display_path = log_path.resolve().relative_to(Path.cwd().resolve())
+            except ValueError:
+                display_path = log_path
+            print(f"  Trace log saved: {display_path}", flush=True)
 
     return final_state
 
@@ -200,6 +219,8 @@ def main() -> None:
     if args.mermaid:
         print(get_supervisor_mermaid())
         return
+
+    configure_logging()
 
     if args.verbose:
         logging.basicConfig(

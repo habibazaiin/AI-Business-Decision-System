@@ -35,3 +35,8 @@ storage/
 # Frontend build & dependencies
 frontend/node_modules/
 frontend/dist/
+frontend/tsconfig.tsbuildinfo
+
+# Application logs
+logs/
+*.log

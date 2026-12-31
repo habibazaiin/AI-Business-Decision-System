@@ -86,7 +86,9 @@ def test_memory_workflows_and_decision_endpoints(tmp_path, monkeypatch):
         svc.close()
 
 
-def test_stream_workflow_endpoint_emits_sse_and_preview_scenarios(monkeypatch):
+def test_stream_workflow_endpoint_emits_sse_and_preview_scenarios(tmp_path, monkeypatch):
+    monkeypatch.setenv("BASEER_LOG_DIR", str(tmp_path))
+
     def fake_stream(
         llm,
         user_query,
@@ -173,9 +175,12 @@ def test_stream_workflow_endpoint_emits_sse_and_preview_scenarios(monkeypatch):
     assert completed_payload["optimization_results"]["status"] == "completed"
     assert len(completed_payload["scenarios"]) == 3
     assert completed_payload["optimization_results"]["recommended_scenario_id"] == "SCN-BALANCED"
+    assert "log_file" in completed_payload
 
 
-def test_stream_workflow_skips_preview_scenarios_for_out_of_scope(monkeypatch):
+def test_stream_workflow_skips_preview_scenarios_for_out_of_scope(tmp_path, monkeypatch):
+    monkeypatch.setenv("BASEER_LOG_DIR", str(tmp_path))
+
     def fake_stream(
         llm,
         user_query,
@@ -268,3 +273,34 @@ def test_json_safe_preserves_nested_pydantic_models():
     assert serialized["agent_results"]["S1"]["agent_name"] == "SalesAgent"
     assert serialized["agent_results"]["S1"]["data"]["result"]["series"][0]["net_revenue"] == 1200.0
     assert serialized["agent_results"]["S1"]["metrics"]["periods"] == 1
+
+
+def test_logs_endpoints_list_read_and_reject_invalid_filenames(tmp_path, monkeypatch):
+    from app.orchestration.workflow_logger import WorkflowTraceLogger
+
+    monkeypatch.setenv("BASEER_LOG_DIR", str(tmp_path))
+    trace = WorkflowTraceLogger(user_query="Test logs endpoint", request_id="log-req-1")
+    path = trace.start()
+    trace.finish(
+        final_state={
+            "request_id": "log-req-1",
+            "final_response_data": {"workflow_status": "completed"},
+        }
+    )
+
+    client = TestClient(server.app)
+    list_res = client.get("/api/logs")
+    assert list_res.status_code == 200
+    logs = list_res.json()["logs"]
+    assert len(logs) == 1
+    assert logs[0]["filename"] == path.name
+    assert logs[0]["workflow_status"] == "completed"
+
+    detail_res = client.get(f"/api/logs/{path.name}")
+    assert detail_res.status_code == 200
+    assert detail_res.json()["filename"] == path.name
+    assert "Test logs endpoint" in detail_res.json()["content"]
+
+    assert client.get("/api/logs/does-not-exist.log").status_code == 404
+    assert client.get("/api/logs/..%5Csecret.log").status_code == 404
+    assert client.get("/api/logs/not-a-log.txt").status_code == 404

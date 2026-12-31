@@ -397,7 +397,7 @@ def test_aggregate_clarification_security_and_unsupported_action():
         "pending_components": [],
         "errors": [],
     })
-    assert sec.workflow_status == "out_of_scope"
+    assert sec.workflow_status == "security_blocked"
     assert "Security Policy" in sec.overview
 
     ro = aggregate_final_response({
@@ -407,5 +407,35 @@ def test_aggregate_clarification_security_and_unsupported_action():
         "pending_components": [],
         "errors": [],
     })
-    assert ro.workflow_status == "out_of_scope"
+    assert ro.workflow_status == "unsupported_action"
     assert "Read-Only" in ro.overview
+
+
+def test_aggregate_propagates_complexity_and_post_execution_escalation():
+    state = {
+        "request_id": "req-esc-1",
+        "request": {
+            "complexity_level": "high",
+            "escalation_level": "none",
+            "escalation_reasons": [],
+        },
+        "agent_results": {
+            "F1": {
+                "agent_name": "FinanceAgent",
+                "status": "completed",
+                "summary": "Severe overrun detected.",
+                "risks": ["Budget overrun detected in department(s): marketing."],
+                "metrics": {"pnl": {"net_profit": -1200.0}},
+            }
+        },
+        "prediction_results": {},
+        "optimization_results": {},
+        "pending_components": [],
+        "errors": [],
+    }
+    res = aggregate_final_response(state)
+    assert res.complexity_level == "high"
+    assert res.escalation_required is True
+    assert res.escalation_level == "required"
+    assert len(res.escalation_reasons) >= 1
+    assert "Escalation (REQUIRED):" in res.executive_summary

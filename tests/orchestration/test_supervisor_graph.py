@@ -406,6 +406,6 @@ def test_graph_short_circuits_security_and_unsupported_actions():
             ),
         )
         result = graph.invoke(build_initial_state("blocked query"))
-        assert result["final_response_data"]["workflow_status"] == "out_of_scope"
+        assert result["final_response_data"]["workflow_status"] == intent_type
         assert f"Blocked: {intent_type}" in result["final_response"]
         assert result["errors"] == []
