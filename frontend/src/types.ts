@@ -93,7 +93,9 @@ export interface FinalResponseData {
     | "partial"
     | "failed"
     | "out_of_scope"
-    | "needs_clarification";
+    | "needs_clarification"
+    | "security_blocked"
+    | "unsupported_action";
   overview: string;
   executive_summary: string;
   department_summaries: DepartmentSummary[];
@@ -103,6 +105,10 @@ export interface FinalResponseData {
   assumptions: string[];
   risks: string[];
   errors: string[];
+  escalation_required?: boolean;
+  escalation_level?: "none" | "advisory" | "required";
+  escalation_reasons?: string[];
+  complexity_level?: "low" | "medium" | "high" | null;
 }
 
 export interface MemoryContextData {
@@ -133,6 +139,12 @@ export interface BusinessRequestData {
     | "security_blocked"
     | "unsupported_action";
   direct_response?: string | null;
+  complexity_level?: "low" | "medium" | "high";
+  complexity_score?: number;
+  complexity_reasons?: string[];
+  escalation_required?: boolean;
+  escalation_level?: "none" | "advisory" | "required";
+  escalation_reasons?: string[];
 }
 
 export interface WorkflowStateData {

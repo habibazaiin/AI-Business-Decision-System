@@ -215,3 +215,16 @@ def test_prompt_asks_llm_not_to_echo_user_query():
     prompt = structured.invoke.call_args.args[0]
     assert 'Set to an empty string ""' in prompt
     assert result.user_query == "Analyze Q4 profit."
+
+
+def test_prompt_disambiguates_sales_revenue_trend_from_finance():
+    mock_result = BusinessRequest(
+        user_query="",
+        objective="Analyze Q3 2017 sales revenue trend.",
+        departments=["Sales"],
+    )
+    llm, structured = _make_mock_llm(mock_result)
+    understand_request(llm, "حلل اتجاه إيرادات المبيعات في الربع الثالث 2017.")
+    prompt = structured.invoke.call_args.args[0]
+    assert "إيرادات المبيعات" in prompt
+    assert "Do NOT include Finance for a pure sales revenue trend" in prompt

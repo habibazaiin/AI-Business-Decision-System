@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   Activity,
   AlertCircle,
+  AlertTriangle,
   BarChart3,
   BrainCircuit,
   GitBranch,
@@ -108,6 +109,9 @@ export default function App() {
     | "unsupported_action"
     | null
   >(null);
+  const [complexityLevel, setComplexityLevel] = useState<
+    "low" | "medium" | "high" | null
+  >(null);
   const maxQueryChars = health?.context_window?.max_query_chars ?? 2000;
   const [optimization, setOptimization] = useState<OptimizationOutput | null>(null);
   const [existingDecision, setExistingDecision] = useState<{
@@ -156,6 +160,7 @@ export default function App() {
     setRawAgentResults({});
     setFinalData(null);
     setRequestIntent(null);
+    setComplexityLevel(null);
     setOptimization(null);
     setExistingDecision(null);
     setActiveTab("execution");
@@ -172,9 +177,17 @@ export default function App() {
       setFinalData(detail.final_response_data || null);
       setRequestIntent(
         detail.request?.intent_type ||
-          (detail.final_response_data?.workflow_status === "out_of_scope"
-            ? "out_of_scope"
+          (detail.final_response_data?.workflow_status === "out_of_scope" ||
+          detail.final_response_data?.workflow_status === "needs_clarification" ||
+          detail.final_response_data?.workflow_status === "security_blocked" ||
+          detail.final_response_data?.workflow_status === "unsupported_action"
+            ? detail.final_response_data.workflow_status
             : null)
+      );
+      setComplexityLevel(
+        detail.final_response_data?.complexity_level ||
+          detail.request?.complexity_level ||
+          null
       );
       setOptimization(
         detail.optimization ||
@@ -254,14 +267,19 @@ export default function App() {
 
             if (update.request?.intent_type)
               setRequestIntent(update.request.intent_type);
+            if (update.request?.complexity_level)
+              setComplexityLevel(update.request.complexity_level);
             if (update.memory_context) setMemoryContext(update.memory_context);
             if (update.execution_plan) setTasks(update.execution_plan);
             if (update.pending_components)
               setPendingComponents(update.pending_components);
             if (update.errors) setErrors(update.errors);
             if (update.agent_results) setRawAgentResults(update.agent_results);
-            if (update.final_response_data)
+            if (update.final_response_data) {
               setFinalData(update.final_response_data);
+              if (update.final_response_data.complexity_level)
+                setComplexityLevel(update.final_response_data.complexity_level);
+            }
             if (update.optimization_results?.scenarios?.length)
               setOptimization(update.optimization_results);
           } else if (eventType === "task_event") {
@@ -290,13 +308,18 @@ export default function App() {
             if (payload.execution_plan) setTasks(payload.execution_plan);
             if (payload.request?.intent_type)
               setRequestIntent(payload.request.intent_type);
+            if (payload.request?.complexity_level)
+              setComplexityLevel(payload.request.complexity_level);
             if (payload.memory_context) setMemoryContext(payload.memory_context);
             if (payload.pending_components)
               setPendingComponents(payload.pending_components);
             if (payload.errors) setErrors(payload.errors);
             if (payload.agent_results) setRawAgentResults(payload.agent_results);
-            if (payload.final_response_data)
+            if (payload.final_response_data) {
               setFinalData(payload.final_response_data);
+              if (payload.final_response_data.complexity_level)
+                setComplexityLevel(payload.final_response_data.complexity_level);
+            }
             if (payload.optimization_results?.scenarios?.length) {
               setOptimization(payload.optimization_results);
             }
@@ -399,7 +422,8 @@ export default function App() {
                   finalData.workflow_status === "completed"
                     ? "bg-emerald-500/15 text-emerald-400"
                     : finalData.workflow_status === "partial" ||
-                      finalData.workflow_status === "needs_clarification"
+                      finalData.workflow_status === "needs_clarification" ||
+                      finalData.workflow_status === "unsupported_action"
                     ? "bg-amber-500/15 text-amber-400"
                     : finalData.workflow_status === "out_of_scope"
                     ? "bg-sky-500/15 text-sky-400"
@@ -409,6 +433,25 @@ export default function App() {
                 {finalData.workflow_status.replace(/_/g, " ")}
               </span>
             )}
+            {(finalData?.complexity_level || complexityLevel) &&
+              finalData?.workflow_status !== "out_of_scope" &&
+              finalData?.workflow_status !== "security_blocked" &&
+              finalData?.workflow_status !== "unsupported_action" && (() => {
+                const lvl = finalData?.complexity_level || complexityLevel;
+                const badgeClass =
+                  lvl === "high"
+                    ? "bg-purple-500/15 text-purple-300"
+                    : lvl === "medium"
+                    ? "bg-indigo-500/15 text-indigo-300"
+                    : "bg-slate-500/15 text-slate-300";
+                return (
+                  <span
+                    className={`text-[13.5px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${badgeClass}`}
+                  >
+                    {lvl} complexity
+                  </span>
+                );
+              })()}
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -552,21 +595,74 @@ export default function App() {
             </div>
           )}
 
+          {/* Escalation Banner */}
+          {finalData &&
+            finalData.escalation_required &&
+            finalData.workflow_status !== "out_of_scope" &&
+            finalData.workflow_status !== "security_blocked" &&
+            finalData.workflow_status !== "unsupported_action" &&
+            finalData.workflow_status !== "needs_clarification" && (() => {
+              const isRequired = finalData.escalation_level === "required";
+              return (
+                <motion.div
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="surface-card rounded-2xl p-4 border"
+                  style={{
+                    borderColor: isRequired
+                      ? "rgba(244, 63, 94, 0.5)"
+                      : "rgba(245, 158, 11, 0.5)",
+                  }}
+                >
+                  <div className="flex items-start gap-3">
+                    <AlertTriangle
+                      className={`w-5 h-5 shrink-0 mt-0.5 ${
+                        isRequired ? "text-rose-400" : "text-amber-400"
+                      }`}
+                    />
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div
+                        className={`text-xs font-bold uppercase tracking-wider ${
+                          isRequired ? "text-rose-400" : "text-amber-400"
+                        }`}
+                      >
+                        {isRequired
+                          ? "Human Escalation Required"
+                          : "Advisory Review Recommended"}
+                      </div>
+                      <ul
+                        className="list-disc pl-5 space-y-1 text-sm"
+                        style={{ color: "var(--text-primary)" }}
+                      >
+                        {(finalData.escalation_reasons || []).map((reason, idx) => (
+                          <li key={idx}>{reason}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                </motion.div>
+              );
+            })()}
+
           {/* Direct Assistant / Guardrail Notice */}
           {finalData &&
             (finalData.workflow_status === "out_of_scope" ||
               finalData.workflow_status === "needs_clarification" ||
+              finalData.workflow_status === "security_blocked" ||
+              finalData.workflow_status === "unsupported_action" ||
               (requestIntent !== null &&
                 requestIntent !== "business_analysis")) && (() => {
               const noticeMeta =
-                requestIntent === "security_blocked"
+                requestIntent === "security_blocked" ||
+                finalData.workflow_status === "security_blocked"
                   ? {
                       title: "Security Policy Notice",
                       border: "rgba(244, 63, 94, 0.45)",
                       badgeBg: "bg-rose-500/15 text-rose-400",
                       color: "#fb7185",
                     }
-                  : requestIntent === "unsupported_action"
+                  : requestIntent === "unsupported_action" ||
+                    finalData.workflow_status === "unsupported_action"
                   ? {
                       title: "Read-Only System Notice",
                       border: "rgba(245, 158, 11, 0.45)",

@@ -317,3 +317,23 @@ def test_cross_department_chain_revisiting_same_agent_is_accepted(
     assert [t.task_id for t in result] == ["T1", "T2", "T3"]
     assert result[1].dependencies == ["T1"]
     assert result[2].dependencies == ["T2"]
+
+
+def test_planner_prompt_includes_adaptive_complexity_guidance(business_request):
+    low_req = business_request.model_copy(
+        update={"complexity_level": "low", "complexity_score": 1}
+    )
+    llm_low = create_mock_llm([create_task("T1", "revenue_analysis")])
+    create_execution_plan(llm_low, low_req, available_agents={"FinanceAgent"})
+    prompt_low = llm_low.with_structured_output.return_value.invoke.call_args.args[0]
+    assert "Query Complexity: LOW (score=1/10)" in prompt_low
+    assert "prefer 1 focused task" in prompt_low
+
+    high_req = business_request.model_copy(
+        update={"complexity_level": "high", "complexity_score": 8}
+    )
+    llm_high = create_mock_llm([create_task("T1", "revenue_analysis")])
+    create_execution_plan(llm_high, high_req, available_agents={"FinanceAgent"})
+    prompt_high = llm_high.with_structured_output.return_value.invoke.call_args.args[0]
+    assert "Query Complexity: HIGH (score=8/10)" in prompt_high
+    assert "cross-department DAG dependencies" in prompt_high
