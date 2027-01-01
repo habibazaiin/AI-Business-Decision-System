@@ -50,11 +50,11 @@ def build_preview_optimization_engine():
 
         scenarios = [
             Scenario(
-                scenario_id="SCN-CONSERVATIVE",
-                name="Conservative Margin Shield",
+                scenario_id="SCN-COST-EFFICIENCY",
+                name="Cost Efficiency Scenario",
                 description=(
-                    "Protect gross margin with strict discount caps (max 8%) and "
-                    "concentrate spend on high-ROAS Email & top-margin SKUs."
+                    "Minimize operating costs and waste with strict discount caps (max 8%), "
+                    "concentrating spend on high-ROAS channels and top-margin SKUs."
                 ),
                 decisions={
                     "email_budget_share_pct": 38,
@@ -75,6 +75,7 @@ def build_preview_optimization_engine():
                     "margin_pct": 27.8,
                 },
                 feasible=True,
+                solver_status="optimal",
                 infeasibility_reasons=[],
                 constraint_results={
                     "budget_limit": True,
@@ -85,11 +86,10 @@ def build_preview_optimization_engine():
             ),
             Scenario(
                 scenario_id="SCN-BALANCED",
-                name="Balanced Growth Allocation",
+                name="Balanced Scenario",
                 description=(
-                    "Optimal risk-adjusted allocation: unlock under-utilized "
-                    "marketing reserve toward Email + TikTok while rebalancing "
-                    "Facebook and tightening Procurement variance."
+                    "Optimal risk-adjusted trade-off between profitability, growth, and cost control "
+                    "across marketing channels and inventory replenishment."
                 ),
                 decisions={
                     "email_budget_share_pct": 32,
@@ -110,6 +110,7 @@ def build_preview_optimization_engine():
                     "margin_pct": 28.4,
                 },
                 feasible=True,
+                solver_status="optimal",
                 infeasibility_reasons=[],
                 constraint_results={
                     "budget_limit": True,
@@ -119,11 +120,11 @@ def build_preview_optimization_engine():
                 },
             ),
             Scenario(
-                scenario_id="SCN-AGGRESSIVE",
-                name="Aggressive Scale Push",
+                scenario_id="SCN-GROWTH",
+                name="Growth Scenario",
                 description=(
-                    "Maximize top-line acquisition across all paid channels with "
-                    "rapid stock expansion, exceeding the approved budget ceiling."
+                    "Maximize profit and top-line growth with aggressive marketing and stock "
+                    "expansion, exceeding the approved budget ceiling."
                 ),
                 decisions={
                     "email_budget_share_pct": 20,
@@ -144,6 +145,7 @@ def build_preview_optimization_engine():
                     "margin_pct": 24.9,
                 },
                 feasible=False,
+                solver_status="infeasible",
                 infeasibility_reasons=[
                     f"Projected budget usage ({round(budget_cap * 1.28):,.0f}) exceeds cap ({round(budget_cap):,.0f}).",
                     "Paid-social channel spend crosses estimated diminishing-returns ceiling.",
@@ -168,7 +170,7 @@ def build_preview_optimization_engine():
                 "baseline_profit": round(base_profit, 2),
                 "budget_cap": round(budget_cap, 2),
                 "rationale": (
-                    "Balanced Growth Allocation delivers the highest feasible "
+                    "Balanced Scenario delivers the highest feasible "
                     "profit uplift (+18%) while staying within budget and margin guardrails."
                 ),
             },

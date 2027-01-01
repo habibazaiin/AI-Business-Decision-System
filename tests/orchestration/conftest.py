@@ -17,23 +17,19 @@ def offline_supervisor(monkeypatch):
         return BusinessRequest(
             user_query=user_query,
             objective=(
-                "Analyze sales performance, forecast demand, "
-                "and optimize inventory allocation."
+                "Analyze sales performance and optimize inventory allocation."
             ),
             constraints={
                 "budget": 50000
             },
             time_period="Last six months",
             departments=["SalesAgent", "InventoryAgent"],
-            requires_prediction=True,
             requires_optimization=True,
-            forecast_targets=["product_A", "product_B"],
-            forecast_frequency="monthly",
             decision_variables=["inventory_allocation"],
         )
 
     def mock_create_execution_plan(llm, request, **kwargs):
-        # These tests focus on Prediction and Optimization integration.
+        # These tests focus on Optimization integration.
         # Department task execution is intentionally excluded.
         return []
 

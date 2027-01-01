@@ -133,7 +133,7 @@ def create_execution_plan(
     elif complexity_level == "high":
         complexity_guidance = (
             "Model cross-department DAG dependencies carefully and cover all "
-            "requested departments needed for downstream prediction or optimization."
+            "requested departments needed for downstream optimization."
         )
     else:
         complexity_guidance = (
@@ -192,9 +192,9 @@ Instructions:
 14. Create tasks ONLY for department agents
     available in the provided registry.
 
-15. NEVER create tasks for Prediction or Optimization.
-    They are separate downstream components and
-    are handled by the Post Execution Processor.
+15. NEVER create tasks for Optimization.
+    It is a separate downstream component handled
+    by the Post Execution Processor.
 
 16. Create only tasks necessary to fulfill
     the user's business objective.

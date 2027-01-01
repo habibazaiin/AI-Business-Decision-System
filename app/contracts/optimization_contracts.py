@@ -30,11 +30,6 @@ class OptimizationInput(BaseModel):
         default_factory=dict
     )
 
-    # Prediction results, when available
-    prediction_results: dict[str, Any] = Field(
-        default_factory=dict
-    )
-
 
 class Scenario(BaseModel):
 
@@ -58,6 +53,14 @@ class Scenario(BaseModel):
     # Whether the scenario satisfies all hard constraints
     feasible: bool
 
+    solver_status: Literal[
+        "optimal",
+        "feasible",
+        "infeasible",
+        "unbounded",
+        "error",
+    ] | None = None
+
     # Example: ["Budget constraint exceeded"]
     infeasibility_reasons: list[str] = Field(
         default_factory=list
@@ -67,6 +70,20 @@ class Scenario(BaseModel):
     constraint_results: dict[str, bool] = Field(
         default_factory=dict
     )
+
+    @model_validator(mode="after")
+    def validate_solver_status(self):
+        if self.solver_status is None:
+            self.solver_status = "feasible" if self.feasible else "infeasible"
+        elif self.solver_status in ("infeasible", "unbounded", "error") and self.feasible:
+            raise ValueError(
+                "Scenario with non-feasible solver_status cannot have feasible=True."
+            )
+        elif self.solver_status in ("optimal", "feasible") and not self.feasible:
+            raise ValueError(
+                "Scenario with optimal/feasible solver_status must have feasible=True."
+            )
+        return self
 
 
 class OptimizationError(BaseModel):

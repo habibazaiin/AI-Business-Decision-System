@@ -25,7 +25,7 @@ export function GraphTopologyView({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      <div className="surface-card dot-grid rounded-2xl p-6">
+      <div className="surface-card dot-grid rounded-2xl p-6 min-w-0 overflow-hidden">
         <div className="flex items-center gap-2 mb-5">
           <GitGraph className="w-4 h-4 text-indigo-400" />
           <h3 className="text-sm font-bold">
@@ -51,7 +51,7 @@ export function GraphTopologyView({
             ].includes(node.id);
 
             return (
-              <div key={node.id} className="flex flex-col items-center">
+              <div key={node.id} className="flex flex-col items-center w-full">
                 <div
                   className="w-0.5 h-5"
                   style={{
@@ -61,7 +61,7 @@ export function GraphTopologyView({
                 <motion.div
                   animate={active ? { scale: [1, 1.05, 1] } : { scale: 1 }}
                   transition={active ? { duration: 1.2, repeat: Infinity } : {}}
-                  className={`w-64 px-4 py-2.5 rounded-xl border flex items-center justify-between text-xs font-semibold ${
+                  className={`w-full max-w-[320px] px-4 py-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs font-semibold ${
                     done
                       ? "bg-emerald-500/12 border-emerald-500/40 text-emerald-400"
                       : active
@@ -69,10 +69,12 @@ export function GraphTopologyView({
                       : "surface-elevated"
                   }`}
                 >
-                  <span className="font-mono-num">{node.id}</span>
+                  <span title={node.id} className="font-mono-num truncate min-w-0">
+                    {node.id}
+                  </span>
                   {conditional && (
                     <span
-                      className="text-[13.5px] uppercase px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400"
+                      className="shrink-0 whitespace-nowrap text-[13.5px] uppercase px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400"
                       title="Short-circuits to aggregate_response on failure"
                     >
                       cond
@@ -106,7 +108,7 @@ export function GraphTopologyView({
         </div>
       </div>
 
-      <div className="surface-card rounded-2xl p-6 flex flex-col">
+      <div className="surface-card rounded-2xl p-6 flex flex-col min-w-0 overflow-hidden">
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-sm font-bold">Mermaid Definition</h3>
           <button
@@ -127,7 +129,7 @@ export function GraphTopologyView({
           </button>
         </div>
         <pre
-          className="flex-1 p-4 rounded-xl text-xs font-mono-num overflow-auto surface-elevated leading-relaxed"
+          className="flex-1 p-4 rounded-xl text-xs font-mono-num max-w-full overflow-auto surface-elevated leading-relaxed"
           style={{ color: "var(--text-secondary)" }}
         >
           {mermaid || "Loading Mermaid graph..."}

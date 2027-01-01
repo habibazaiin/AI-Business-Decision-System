@@ -72,6 +72,7 @@ export interface Scenario {
   objective_value: number | null;
   metrics: Record<string, any>;
   feasible: boolean;
+  solver_status?: "optimal" | "feasible" | "infeasible" | "unbounded" | "error";
   infeasibility_reasons: string[];
   constraint_results: Record<string, boolean>;
 }
@@ -99,7 +100,6 @@ export interface FinalResponseData {
   overview: string;
   executive_summary: string;
   department_summaries: DepartmentSummary[];
-  prediction: Record<string, any> | null;
   optimization: OptimizationOutput | null;
   pending_components: string[];
   assumptions: string[];
@@ -126,10 +126,7 @@ export interface BusinessRequestData {
   constraints: Record<string, any>;
   time_period: string | null;
   departments: string[];
-  requires_prediction: boolean;
   requires_optimization: boolean;
-  forecast_targets?: string[];
-  forecast_frequency?: string | null;
   decision_variables?: string[];
   intent_type?:
     | "business_analysis"
@@ -155,7 +152,6 @@ export interface WorkflowStateData {
   selected_agents?: string[];
   agent_results?: Record<string, any>;
   memory_context?: MemoryContextData;
-  prediction_results?: Record<string, any>;
   optimization_results?: OptimizationOutput | Record<string, any>;
   scenarios?: Scenario[];
   pending_components?: string[];
@@ -184,7 +180,6 @@ export interface WorkflowDetail {
   created_at: string;
   request: BusinessRequestData | null;
   department_results: Record<string, any>;
-  prediction: Record<string, any> | null;
   optimization: OptimizationOutput | null;
   final_response_data: FinalResponseData | null;
   final_response: string;

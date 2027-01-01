@@ -395,7 +395,7 @@ export function DepartmentInsights({
     <div className="space-y-5">
       {/* Top Executive KPI Ribbon (from Finance PnL when available) */}
       {financePnl && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
           {[
             {
               label: "Net Revenue",
@@ -432,27 +432,31 @@ export function DepartmentInsights({
                 key={kpi.label}
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="surface-card rounded-2xl p-4"
+                className="surface-card rounded-2xl p-4 min-w-0 overflow-hidden"
               >
-                <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center justify-between gap-2 mb-2 min-w-0">
                   <span
-                    className="text-xs font-medium"
+                    className="text-xs font-medium truncate"
                     style={{ color: "var(--text-muted)" }}
                   >
                     {kpi.label}
                   </span>
                   <div
-                    className="p-1.5 rounded-lg"
+                    className="p-1.5 rounded-lg shrink-0"
                     style={{ backgroundColor: `${kpi.accent}1f`, color: kpi.accent }}
                   >
                     <Icon className="w-3.5 h-3.5" />
                   </div>
                 </div>
-                <div className="text-xl font-bold font-mono-num tracking-tight">
+                <div
+                  title={kpi.value}
+                  className="text-xl font-bold font-mono-num tracking-tight truncate"
+                >
                   {kpi.value}
                 </div>
                 <div
-                  className="text-[15px] mt-1 font-mono-num"
+                  title={kpi.sub}
+                  className="text-[15px] mt-1 font-mono-num truncate"
                   style={{ color: "var(--text-muted)" }}
                 >
                   {kpi.sub}
@@ -470,21 +474,29 @@ export function DepartmentInsights({
         salesChart !== null) && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {financeCostBars.length > 0 && (
-            <div className="surface-card rounded-2xl p-5">
-              <div className="flex items-center gap-2 mb-4">
-                <DollarSign className="w-4 h-4 text-emerald-400" />
-                <h3 className="text-sm font-bold">
+            <div className="surface-card rounded-2xl p-5 min-w-0 overflow-hidden">
+              <div className="flex items-center gap-2 mb-4 min-w-0">
+                <DollarSign className="w-4 h-4 text-emerald-400 shrink-0" />
+                <h3 className="text-sm font-bold truncate">
                   Finance Revenue vs. Cost Structure (EGP)
                 </h3>
               </div>
               <div className="h-56">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={financeCostBars}>
+                  <BarChart
+                    data={financeCostBars}
+                    margin={{ top: 8, right: 12, left: 4, bottom: 4 }}
+                  >
                     <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" />
-                    <XAxis dataKey="name" tick={{ fill: "#94a3b8", fontSize: 14 }} />
+                    <XAxis
+                      dataKey="name"
+                      tick={{ fill: "#94a3b8", fontSize: 12.5 }}
+                      minTickGap={16}
+                      interval="preserveStartEnd"
+                    />
                     <YAxis
                       tickFormatter={fmtCurrency}
-                      tick={{ fill: "#94a3b8", fontSize: 14 }}
+                      tick={{ fill: "#94a3b8", fontSize: 12.5 }}
                     />
                     <Tooltip
                       formatter={(val: number) => [
@@ -513,19 +525,27 @@ export function DepartmentInsights({
           )}
 
           {marketingChannels.length > 0 && (
-            <div className="surface-card rounded-2xl p-5">
-              <div className="flex items-center gap-2 mb-4">
-                <Megaphone className="w-4 h-4 text-violet-400" />
-                <h3 className="text-sm font-bold">
+            <div className="surface-card rounded-2xl p-5 min-w-0 overflow-hidden">
+              <div className="flex items-center gap-2 mb-4 min-w-0">
+                <Megaphone className="w-4 h-4 text-violet-400 shrink-0" />
+                <h3 className="text-sm font-bold truncate">
                   Marketing Channel ROAS Comparison
                 </h3>
               </div>
               <div className="h-56">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={marketingChannels}>
+                  <BarChart
+                    data={marketingChannels}
+                    margin={{ top: 8, right: 12, left: 4, bottom: 4 }}
+                  >
                     <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" />
-                    <XAxis dataKey="channel" tick={{ fill: "#94a3b8", fontSize: 14 }} />
-                    <YAxis tick={{ fill: "#94a3b8", fontSize: 14 }} />
+                    <XAxis
+                      dataKey="channel"
+                      tick={{ fill: "#94a3b8", fontSize: 12.5 }}
+                      minTickGap={16}
+                      interval="preserveStartEnd"
+                    />
+                    <YAxis tick={{ fill: "#94a3b8", fontSize: 12.5 }} />
                     <Tooltip
                       formatter={(val: number) => [`${val.toFixed(2)}x`, "ROAS"]}
                       contentStyle={{
@@ -549,19 +569,27 @@ export function DepartmentInsights({
             </div>
           )}
           {inventoryWarehouses.length > 0 && (
-            <div className="surface-card rounded-2xl p-5">
-              <div className="flex items-center gap-2 mb-4">
-                <Boxes className="w-4 h-4 text-amber-400" />
-                <h3 className="text-sm font-bold">
+            <div className="surface-card rounded-2xl p-5 min-w-0 overflow-hidden">
+              <div className="flex items-center gap-2 mb-4 min-w-0">
+                <Boxes className="w-4 h-4 text-amber-400 shrink-0" />
+                <h3 className="text-sm font-bold truncate">
                   Warehouse Capacity Utilization (%)
                 </h3>
               </div>
               <div className="h-56">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={inventoryWarehouses}>
+                  <BarChart
+                    data={inventoryWarehouses}
+                    margin={{ top: 8, right: 12, left: 4, bottom: 4 }}
+                  >
                     <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" />
-                    <XAxis dataKey="warehouse" tick={{ fill: "#94a3b8", fontSize: 14 }} />
-                    <YAxis domain={[0, 100]} tick={{ fill: "#94a3b8", fontSize: 14 }} />
+                    <XAxis
+                      dataKey="warehouse"
+                      tick={{ fill: "#94a3b8", fontSize: 12.5 }}
+                      minTickGap={16}
+                      interval="preserveStartEnd"
+                    />
+                    <YAxis domain={[0, 100]} tick={{ fill: "#94a3b8", fontSize: 12.5 }} />
                     <Tooltip
                       formatter={(val: number) => [`${val.toFixed(1)}%`, "Utilization"]}
                       contentStyle={{
@@ -592,8 +620,8 @@ export function DepartmentInsights({
           )}
 
           {salesChart && (
-            <div className="surface-card rounded-2xl p-5">
-              <div className="flex items-center justify-between gap-2 mb-4">
+            <div className="surface-card rounded-2xl p-5 min-w-0 overflow-hidden">
+              <div className="flex items-center justify-between gap-2 mb-4 min-w-0">
                 <div className="flex items-center gap-2 min-w-0">
                   <TrendingUp className="w-4 h-4 text-sky-400 shrink-0" />
                   <h3 className="text-sm font-bold truncate">
@@ -602,7 +630,7 @@ export function DepartmentInsights({
                 </div>
                 {salesChart.subtitle && (
                   <span
-                    className="text-[13.5px] font-mono-num shrink-0"
+                    className="text-[13.5px] font-mono-num shrink-0 whitespace-nowrap"
                     style={{ color: "var(--text-muted)" }}
                   >
                     {salesChart.subtitle}
@@ -612,12 +640,20 @@ export function DepartmentInsights({
               <div className="h-56">
                 <ResponsiveContainer width="100%" height="100%">
                   {salesChart.kind === "line" ? (
-                    <LineChart data={salesChart.data}>
+                    <LineChart
+                      data={salesChart.data}
+                      margin={{ top: 8, right: 12, left: 4, bottom: 4 }}
+                    >
                       <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" />
-                      <XAxis dataKey="name" tick={{ fill: "#94a3b8", fontSize: 14 }} />
+                      <XAxis
+                        dataKey="name"
+                        tick={{ fill: "#94a3b8", fontSize: 12.5 }}
+                        minTickGap={16}
+                        interval="preserveStartEnd"
+                      />
                       <YAxis
                         tickFormatter={fmtCurrency}
-                        tick={{ fill: "#94a3b8", fontSize: 14 }}
+                        tick={{ fill: "#94a3b8", fontSize: 12.5 }}
                       />
                       <Tooltip
                         formatter={(val: number) => [
@@ -641,12 +677,20 @@ export function DepartmentInsights({
                       />
                     </LineChart>
                   ) : (
-                    <BarChart data={salesChart.data}>
+                    <BarChart
+                      data={salesChart.data}
+                      margin={{ top: 8, right: 12, left: 4, bottom: 4 }}
+                    >
                       <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" />
-                      <XAxis dataKey="name" tick={{ fill: "#94a3b8", fontSize: 14 }} />
+                      <XAxis
+                        dataKey="name"
+                        tick={{ fill: "#94a3b8", fontSize: 12.5 }}
+                        minTickGap={16}
+                        interval="preserveStartEnd"
+                      />
                       <YAxis
                         tickFormatter={fmtCurrency}
-                        tick={{ fill: "#94a3b8", fontSize: 14 }}
+                        tick={{ fill: "#94a3b8", fontSize: 12.5 }}
                       />
                       <Tooltip
                         formatter={(val: number) => [
@@ -693,7 +737,7 @@ export function DepartmentInsights({
               <button
                 key={`${s.agent_name}-${s.task_id || idx}`}
                 onClick={() => setSelectedIdx(idx)}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold shrink-0 transition cursor-pointer flex items-center gap-2 border ${
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold shrink-0 whitespace-nowrap transition cursor-pointer flex items-center gap-2 border ${
                   isSel
                     ? "bg-indigo-500/18 border-indigo-400/50 text-indigo-300"
                     : "border-transparent hover:bg-indigo-500/10"
@@ -701,7 +745,7 @@ export function DepartmentInsights({
                 style={!isSel ? { color: "var(--text-secondary)" } : undefined}
               >
                 <CheckCircle2
-                  className={`w-3.5 h-3.5 ${
+                  className={`w-3.5 h-3.5 shrink-0 ${
                     s.status === "completed"
                       ? "text-emerald-400"
                       : s.status === "partial"
@@ -711,7 +755,10 @@ export function DepartmentInsights({
                 />
                 {s.agent_name.replace("Agent", "")}
                 {s.task_id && (
-                  <span className="font-mono-num text-[13.5px] opacity-70">
+                  <span
+                    title={s.task_id}
+                    className="font-mono-num text-[13.5px] opacity-70 max-w-[240px] truncate"
+                  >
                     {s.task_id}
                   </span>
                 )}
@@ -755,20 +802,20 @@ export function DepartmentInsights({
                 </h5>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {active.findings.map((f, i) => (
-                    <div key={i} className="surface-elevated rounded-xl p-3.5">
-                      <div className="font-semibold text-xs mb-1">{f.title}</div>
+                    <div key={i} className="surface-elevated rounded-xl p-3.5 min-w-0 overflow-hidden">
+                      <div className="font-semibold text-xs mb-1 break-words">{f.title}</div>
                       <p
-                        className="text-xs leading-relaxed"
+                        className="text-xs leading-relaxed break-words"
                         style={{ color: "var(--text-secondary)" }}
                       >
                         {f.description}
                       </p>
                       {f.evidence?.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5 mt-2">
+                        <div className="flex flex-wrap gap-1.5 mt-2 min-w-0">
                           {f.evidence.slice(0, 4).map((ev, j) => (
                             <span
                               key={j}
-                              className="text-[13.5px] font-mono-num px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-300"
+                              className="text-[13.5px] font-mono-num px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-300 max-w-full [overflow-wrap:anywhere]"
                             >
                               {ev}
                             </span>
@@ -794,9 +841,9 @@ export function DepartmentInsights({
                   {active.recommendations.map((rec, i) => (
                     <div
                       key={i}
-                      className="surface-elevated rounded-xl p-3.5 flex items-start justify-between gap-3"
+                      className="surface-elevated rounded-xl p-3.5 flex items-start justify-between gap-3 overflow-hidden"
                     >
-                      <div>
+                      <div className="min-w-0 flex-1 break-words">
                         <p className="text-xs font-semibold">{rec.action}</p>
                         <p
                           className="text-xs mt-0.5"
@@ -831,7 +878,7 @@ export function DepartmentInsights({
                   {active.risks.map((risk, i) => (
                     <li
                       key={i}
-                      className="text-xs px-3 py-2 rounded-lg border border-rose-500/20 bg-rose-500/5"
+                      className="text-xs px-3 py-2 rounded-lg border border-rose-500/20 bg-rose-500/5 break-words [overflow-wrap:anywhere]"
                       style={{ color: "var(--text-secondary)" }}
                     >
                       {sanitizeDiagnosticText(risk)}

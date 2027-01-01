@@ -22,7 +22,6 @@ def test_marketing_and_finance_end_to_end_offline(monkeypatch):
             constraints={"budget": 100000},
             time_period="2026-10-01 to 2026-12-31",
             departments=["Finance", "Marketing"],
-            requires_prediction=False,
             requires_optimization=False,
         )
 
@@ -140,7 +139,6 @@ def test_unimplemented_departments_recorded_as_pending(monkeypatch):
             user_query=user_query,
             objective="Analyze finance, marketing, sales, and inventory.",
             departments=["Finance", "Marketing", "Sales", "Inventory"],
-            requires_prediction=False,
             requires_optimization=False,
         )
 

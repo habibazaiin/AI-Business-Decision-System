@@ -132,7 +132,6 @@ def test_stream_workflow_endpoint_emits_sse_and_preview_scenarios(tmp_path, monk
                     },
                 }
             },
-            "prediction_results": {},
             "optimization_results": {},
             "scenarios": [],
             "pending_components": ["Optimization"],
@@ -202,7 +201,6 @@ def test_stream_workflow_skips_preview_scenarios_for_out_of_scope(tmp_path, monk
                 "decision_variables": [],
             },
             "agent_results": {},
-            "prediction_results": {},
             "optimization_results": {},
             "scenarios": [],
             "pending_components": [],

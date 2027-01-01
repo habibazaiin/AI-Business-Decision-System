@@ -234,9 +234,8 @@ class MemoryContextResolver:
             "final_summary": 0,
             "business_request": 1,
             "department_result": 2,
-            "prediction": 3,
-            "optimization": 4,
-            "business_decision": 5,
+            "optimization": 3,
+            "business_decision": 4,
         }
         for group in grouped.values():
             if len(group["memories"]) > max_memories_per_workflow:

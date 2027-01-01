@@ -3,7 +3,6 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from app.contracts.agent_output import Finding, Recommendation
-from app.contracts.prediction_contracts import PredictionOutput
 from app.contracts.optimization_contracts import OptimizationOutput
 
 
@@ -51,8 +50,6 @@ class FinalResponse(BaseModel):
     department_summaries: list[DepartmentSummary] = Field(
         default_factory=list
     )
-
-    prediction: PredictionOutput | None = None
 
     optimization: OptimizationOutput | None = None
 

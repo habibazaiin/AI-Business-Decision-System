@@ -1,4 +1,3 @@
-
 from app.contracts.agent_output import AgentError
 from app.orchestration.response_aggregator import (
     aggregate_final_response,
@@ -10,7 +9,6 @@ def test_aggregate_empty_state():
     state = {
         "request_id": "req-1",
         "agent_results": {},
-        "prediction_results": {},
         "optimization_results": {},
         "pending_components": [],
         "errors": [],
@@ -21,7 +19,7 @@ def test_aggregate_empty_state():
     assert result.request_id == "req-1"
     assert result.workflow_status == "partial"
     assert result.department_summaries == []
-    assert result.prediction is None
+    assert not hasattr(result, "prediction")
     assert result.optimization is None
 
 
@@ -51,7 +49,6 @@ def test_aggregate_department_results():
                 "errors": [],
             }
         },
-        "prediction_results": {},
         "optimization_results": {},
         "pending_components": [],
         "errors": [],
@@ -84,19 +81,15 @@ def test_aggregate_partial_workflow():
                 "summary": "Sales analysis completed.",
             }
         },
-        "prediction_results": {},
         "optimization_results": {},
-        "pending_components": ["Prediction", "Optimization"],
+        "pending_components": ["Optimization"],
         "errors": [],
     }
 
     result = aggregate_final_response(state)
 
     assert result.workflow_status == "partial"
-    assert result.pending_components == [
-        "Prediction",
-        "Optimization",
-    ]
+    assert result.pending_components == ["Optimization"]
 
 
 def test_aggregate_failed_workflow():
@@ -110,7 +103,6 @@ def test_aggregate_failed_workflow():
                 "summary": "",
             }
         },
-        "prediction_results": {},
         "optimization_results": {},
         "pending_components": [],
         "errors": ["SalesAgent execution failed."],
@@ -142,7 +134,6 @@ def test_aggregate_deduplicates_errors_and_assumptions():
                 "errors": [],
             },
         },
-        "prediction_results": {},
         "optimization_results": {},
         "pending_components": [],
         "errors": ["A warning.", "A warning."],
@@ -171,7 +162,6 @@ def test_aggregate_department_structured_errors():
                 ],
             }
         },
-        "prediction_results": {},
         "optimization_results": {},
         "pending_components": [],
         "errors": [],
@@ -183,38 +173,11 @@ def test_aggregate_department_structured_errors():
     assert "DATA_ERROR: Missing sales data" in result.errors
 
 
-def test_aggregate_prediction_result():
-
-    state = {
-        "request_id": "req-7",
-        "agent_results": {},
-        "prediction_results": {
-            "request_id": "req-7",
-            "status": "completed",
-            "forecasts": {},
-            "metrics": {},
-            "assumptions": ["Historical data is representative."],
-            "risks": ["Forecast uncertainty."],
-            "errors": [],
-        },
-        "optimization_results": {},
-        "pending_components": [],
-        "errors": [],
-    }
-
-    result = aggregate_final_response(state)
-
-    assert result.prediction is not None
-    assert result.prediction.status == "completed"
-    assert result.workflow_status == "completed"
-
-
 def test_aggregate_optimization_result():
 
     state = {
         "request_id": "req-8",
         "agent_results": {},
-        "prediction_results": {},
         "optimization_results": {
             "request_id": "req-8",
             "status": "completed",
@@ -251,15 +214,6 @@ def test_aggregate_mixed_workflow():
                 "summary": "",
             },
         },
-        "prediction_results": {
-            "request_id": "req-9",
-            "status": "partial",
-            "forecasts": {},
-            "metrics": {},
-            "assumptions": [],
-            "risks": [],
-            "errors": [],
-        },
         "optimization_results": {},
         "pending_components": ["Optimization"],
         "errors": [],
@@ -269,7 +223,6 @@ def test_aggregate_mixed_workflow():
 
     assert result.workflow_status == "partial"
     assert len(result.department_summaries) == 2
-    assert result.prediction.status == "partial"
     assert result.pending_components == ["Optimization"]
 
 
@@ -291,7 +244,6 @@ def test_aggregate_preserves_task_id_and_builds_executive_summary():
                 "risks": ["High Q4 shipping cost"],
             }
         },
-        "prediction_results": {},
         "optimization_results": {},
         "pending_components": [],
         "errors": [],
@@ -322,7 +274,6 @@ def test_aggregate_includes_failed_and_blocked_tasks_from_execution_plan():
             },
         ],
         "agent_results": {},
-        "prediction_results": {},
         "optimization_results": {},
         "pending_components": [],
         "errors": ["Execution failed for task T1: boom"],
@@ -428,7 +379,6 @@ def test_aggregate_propagates_complexity_and_post_execution_escalation():
                 "metrics": {"pnl": {"net_profit": -1200.0}},
             }
         },
-        "prediction_results": {},
         "optimization_results": {},
         "pending_components": [],
         "errors": [],

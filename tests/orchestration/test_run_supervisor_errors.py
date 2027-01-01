@@ -19,7 +19,6 @@ def mock_request():
     return SimpleNamespace(
         model_dump=lambda: {
             "objective": "Test business objective",
-            "requires_prediction": True,
             "requires_optimization": True,
         }
     )

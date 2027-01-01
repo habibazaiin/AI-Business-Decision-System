@@ -16,9 +16,6 @@ class BusinessState(TypedDict, total=False):
     selected_agents: list[str]
     agent_results: dict[str, Any]
 
-    # Prediction component
-    prediction_results: dict[str, Any]
-
     # OR optimization component
     optimization_results: dict[str, Any]
     scenarios: list[dict[str, Any]]

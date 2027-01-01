@@ -154,23 +154,7 @@ class MemoryManager:
                 )
             )
 
-        # 3. Prediction results
-        prediction = self._to_dict(
-            state.get("prediction_results")
-        )
-
-        if prediction:
-            memories.append(
-                self._create_memory(
-                    request_id=request_id,
-                    memory_type="prediction",
-                    content=prediction,
-                    user_query=user_query,
-                    objective=objective,
-                )
-            )
-
-        # 4. Optimization results
+        # 3. Optimization results
         optimization = self._to_dict(
             state.get("optimization_results")
         )
@@ -186,7 +170,7 @@ class MemoryManager:
                 )
             )
 
-        # 5. Final workflow summary
+        # 4. Final workflow summary
         if final_response:
             memories.append(
                 self._create_memory(

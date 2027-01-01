@@ -136,10 +136,7 @@ def print_workflow_trace(state: dict) -> None:
         print(f"  time_period           : {req.get('time_period')}")
         print(f"  departments           : {req.get('departments', [])}")
         print(f"  constraints           : {req.get('constraints', {})}")
-        print(f"  requires_prediction   : {req.get('requires_prediction', False)}")
         print(f"  requires_optimization : {req.get('requires_optimization', False)}")
-        if req.get("forecast_targets"):
-            print(f"  forecast_targets      : {req.get('forecast_targets')}")
         if req.get("decision_variables"):
             print(f"  decision_variables    : {req.get('decision_variables')}")
     else:

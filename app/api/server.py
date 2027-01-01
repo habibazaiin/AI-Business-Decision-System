@@ -277,9 +277,7 @@ async def stream_workflow(body: WorkflowRunRequest):
                         })(),
                         request_id=final_state.get("request_id", ""),
                         agent_results=final_state.get("agent_results", {}),
-                        prediction_results=final_state.get("prediction_results", {}),
                     ).agent_results,
-                    prediction_results=final_state.get("prediction_results", {}),
                 )
                 opt_output = preview_engine(opt_input)
                 final_state = {

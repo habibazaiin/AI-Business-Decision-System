@@ -135,6 +135,8 @@ class BusinessMemoryStore:
                 relevance_score=point.score,
             )
             for point in results
+            if isinstance(point.payload, dict)
+            and point.payload.get("memory_type") != "prediction"
         ]
 
     def get_memories_by_request_id(
@@ -168,6 +170,8 @@ class BusinessMemoryStore:
         return [
             BusinessMemory.model_validate(record.payload)
             for record in records
+            if isinstance(record.payload, dict)
+            and record.payload.get("memory_type") != "prediction"
         ]
 
     def close(self):

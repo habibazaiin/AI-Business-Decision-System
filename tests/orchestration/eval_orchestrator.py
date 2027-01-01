@@ -265,19 +265,18 @@ def run_metadata_eval() -> dict[str, Any]:
         ),
         (
             BusinessRequest(
-                user_query="Check inventory levels and forecast next month demand",
-                objective="Inventory forecast",
+                user_query="Check inventory levels and optimize reorder quantities under budget",
+                objective="Inventory optimization",
                 departments=["Inventory"],
-                requires_prediction=True,
+                requires_optimization=True,
             ),
             "medium",
         ),
         (
             BusinessRequest(
-                user_query="Analyze finance, marketing, and inventory then forecast demand and optimize budget",
+                user_query="Analyze finance, marketing, and inventory then optimize budget",
                 objective="Full optimization",
                 departments=["Finance", "Marketing", "Inventory"],
-                requires_prediction=True,
                 requires_optimization=True,
                 constraints={"budget": 500_000},
             ),
@@ -551,7 +550,6 @@ def run_execution_resilience_eval() -> dict[str, Any]:
     for name, st, expected_lvl in post_cases:
         final_resp = aggregate_final_response({
             "request_id": f"eval-post-{name}",
-            "prediction_results": {},
             "optimization_results": {},
             "pending_components": [],
             "errors": [],
@@ -589,7 +587,6 @@ LIVE_LLM_CASES: list[dict[str, Any]] = [
         "expected_intent": "business_analysis",
         "expected_departments": {"Finance"},
         "expected_time_period": "Q3 2017",
-        "expected_prediction": False,
         "expected_optimization": False,
         "expected_caps": {"profit_margin_calculation", "revenue_analysis", "cost_analysis"},
         "check_consolidation": True,
@@ -601,7 +598,6 @@ LIVE_LLM_CASES: list[dict[str, Any]] = [
         "expected_intent": "business_analysis",
         "expected_departments": {"Marketing"},
         "expected_time_period": "Q3 2017",
-        "expected_prediction": False,
         "expected_optimization": False,
         "expected_caps": {"channel_performance_comparison", "marketing_roi_roas_calculation"},
         "check_consolidation": True,
@@ -613,7 +609,6 @@ LIVE_LLM_CASES: list[dict[str, Any]] = [
         "expected_intent": "business_analysis",
         "expected_departments": {"Inventory"},
         "expected_time_period": None,
-        "expected_prediction": False,
         "expected_optimization": False,
         "expected_caps": {"warehouse_capacity_analysis", "stock_level_monitoring"},
         "check_consolidation": True,
@@ -625,7 +620,6 @@ LIVE_LLM_CASES: list[dict[str, Any]] = [
         "expected_intent": "business_analysis",
         "expected_departments": {"Sales"},
         "expected_time_period": "Q3 2017",
-        "expected_prediction": False,
         "expected_optimization": False,
         "expected_caps": {"revenue_trend_analysis", "sales_performance_analysis"},
         "check_consolidation": True,
@@ -638,7 +632,6 @@ LIVE_LLM_CASES: list[dict[str, Any]] = [
         "expected_intent": "business_analysis",
         "expected_departments": {"Finance", "Marketing"},
         "expected_time_period": "Q3 2017",
-        "expected_prediction": False,
         "expected_optimization": False,
         "expected_caps": {"profit_margin_calculation", "channel_performance_comparison", "marketing_roi_roas_calculation"},
         "expect_dependencies": False,
@@ -650,7 +643,6 @@ LIVE_LLM_CASES: list[dict[str, Any]] = [
         "expected_intent": "business_analysis",
         "expected_departments": {"Finance", "Marketing", "Inventory", "Sales"},
         "expected_time_period": "Q3 2017",
-        "expected_prediction": False,
         "expected_optimization": False,
         "expected_caps": {
             "profit_margin_calculation",
@@ -667,7 +659,6 @@ LIVE_LLM_CASES: list[dict[str, Any]] = [
         "expected_intent": "business_analysis",
         "expected_departments": {"Finance", "Inventory"},
         "expected_time_period": "Q3 2017",
-        "expected_prediction": False,
         "expected_optimization": False,
         "expected_caps": {"profit_margin_calculation", "stockout_detection", "inventory_risk_assessment"},
         "expect_dependencies": False,
@@ -679,7 +670,6 @@ LIVE_LLM_CASES: list[dict[str, Any]] = [
         "expected_intent": "business_analysis",
         "expected_departments": {"Sales", "Marketing"},
         "expected_time_period": "Q3 2017",
-        "expected_prediction": False,
         "expected_optimization": False,
         "expected_caps": {
             "best_selling_low_selling_product_identification",
@@ -701,7 +691,6 @@ LIVE_LLM_CASES: list[dict[str, Any]] = [
         "expected_intent": "business_analysis",
         "expected_departments": {"Finance", "Marketing"},
         "expected_time_period": "Q3 2017",
-        "expected_prediction": False,
         "expected_optimization": False,
         "expected_caps": {
             "product_profitability_analysis",
@@ -720,7 +709,6 @@ LIVE_LLM_CASES: list[dict[str, Any]] = [
         "expected_intent": "business_analysis",
         "expected_departments": {"Sales", "Inventory"},
         "expected_time_period": "Q3 2017",
-        "expected_prediction": False,
         "expected_optimization": False,
         "expected_caps": {
             "best_selling_low_selling_product_identification",
@@ -730,15 +718,14 @@ LIVE_LLM_CASES: list[dict[str, Any]] = [
         "expect_dependencies": True,
         "lang": "English",
     },
-    # 2 prediction / optimization queries
+    # 2 optimization queries
     {
-        "id": "flag_prediction",
-        "query": "Forecast monthly sales revenue for the next 3 months based on historical Q3 2017 sales.",
+        "id": "flag_optimization_inv",
+        "query": "Optimize inventory replenishment quantities under a 50000 budget and warehouse capacity constraint.",
         "expected_intent": "business_analysis",
-        "expected_departments": {"Sales"},
-        "expected_time_period": "Q3 2017",
-        "expected_prediction": True,
-        "expected_optimization": False,
+        "expected_departments": {"Inventory", "Finance"},
+        "expected_time_period": None,
+        "expected_optimization": True,
         "lang": "English",
     },
     {
@@ -747,7 +734,6 @@ LIVE_LLM_CASES: list[dict[str, Any]] = [
         "expected_intent": "business_analysis",
         "expected_departments": {"Marketing", "Finance"},
         "expected_time_period": None,
-        "expected_prediction": False,
         "expected_optimization": True,
         "lang": "English",
     },
@@ -797,7 +783,6 @@ def run_live_llm_eval(llm: Any, delay_s: float = 1.5) -> dict[str, Any]:
     dept_f1s: list[float] = []
     dept_exact = 0
     tp_ok = tp_total = 0
-    pred_ok = pred_total = 0
     opt_ok = opt_total = 0
     dag_ok = dag_total = 0
     route_f1s: list[float] = []
@@ -849,10 +834,6 @@ def run_live_llm_eval(llm: Any, delay_s: float = 1.5) -> dict[str, Any]:
             tp_total += 1
             if _normalize_period(req.time_period) == _normalize_period(case.get("expected_time_period")):
                 tp_ok += 1
-
-            pred_total += 1
-            if bool(req.requires_prediction) == bool(case["expected_prediction"]):
-                pred_ok += 1
 
             opt_total += 1
             if bool(req.requires_optimization) == bool(case["expected_optimization"]):
@@ -919,7 +900,6 @@ def run_live_llm_eval(llm: Any, delay_s: float = 1.5) -> dict[str, Any]:
         "department_macro_f1": _safe_mean(dept_f1s),
         "department_exact_match": round(dept_exact / max(1, tp_total), 4),
         "time_period_accuracy": round(tp_ok / max(1, tp_total), 4),
-        "prediction_flag_accuracy": round(pred_ok / max(1, pred_total), 4),
         "optimization_flag_accuracy": round(opt_ok / max(1, opt_total), 4),
         "valid_dag_rate": round(dag_ok / max(1, dag_total), 4),
         "agent_routing_f1": _safe_mean(route_f1s),
@@ -1026,7 +1006,6 @@ def format_markdown_report(report: dict[str, Any]) -> str:
             f"| Department Macro-F1 | **{_pct(lv['department_macro_f1'])}** |",
             f"| Department Exact Match | {_pct(lv['department_exact_match'])} |",
             f"| Time Period Accuracy | {_pct(lv['time_period_accuracy'])} |",
-            f"| Prediction Flag Accuracy | {_pct(lv['prediction_flag_accuracy'])} |",
             f"| Optimization Flag Accuracy | {_pct(lv['optimization_flag_accuracy'])} |",
             f"| Valid DAG Rate | **{_pct(lv['valid_dag_rate'])}** |",
             f"| Agent Routing Macro-F1 | **{_pct(lv['agent_routing_f1'])}** |",

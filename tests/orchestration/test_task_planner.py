@@ -91,7 +91,7 @@ def test_unknown_capability_is_rejected(business_request):
         create_execution_plan(llm, business_request)
 
 
-def test_prediction_and_optimization_are_not_department_tasks(
+def test_optimization_is_not_a_department_task(
     business_request,
 ):
     tasks = [
@@ -113,8 +113,7 @@ def test_prediction_and_optimization_are_not_department_tasks(
         assert task.required_capability in allowed_capabilities
 
     assert all(
-        "prediction" not in task.required_capability.lower()
-        and "optimization" not in task.required_capability.lower()
+        "optimization" not in task.required_capability.lower()
         for task in result
     )
 

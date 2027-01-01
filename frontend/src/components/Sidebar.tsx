@@ -6,11 +6,11 @@ import {
   Inbox,
   Plus,
   Search,
-  Sparkles,
   AlertTriangle,
   XCircle,
   RefreshCw,
 } from "lucide-react";
+import { BaseerLogo } from "./BaseerLogo";
 import type { HealthResponse, WorkflowHistoryItem } from "../types";
 
 interface SidebarProps {
@@ -84,15 +84,15 @@ export function Sidebar({
         className="px-5 py-5 border-b flex items-center gap-3"
         style={{ borderColor: "var(--border-subtle)" }}
       >
-        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 via-violet-500 to-emerald-500 flex items-center justify-center shadow-lg">
-          <Sparkles className="w-5 h-5 text-white" />
+        <div className="w-11 h-11 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center shrink-0">
+          <BaseerLogo className="w-9 h-9" />
         </div>
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <span className="font-bold tracking-tight text-base">BASEER</span>
             <span
               dir="rtl"
-              className="text-[15px] font-bold px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-400"
+              className="shrink-0 whitespace-nowrap text-[15px] font-bold px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-400"
               style={{ fontFamily: "'Cairo', sans-serif" }}
             >
               بصير
@@ -102,7 +102,7 @@ export function Sidebar({
             className="text-xs truncate"
             style={{ color: "var(--text-muted)" }}
           >
-            Business Decision Command Center
+            AI Business Decision System
           </p>
         </div>
       </div>
@@ -132,22 +132,22 @@ export function Sidebar({
             return (
               <div
                 key={chip.key}
-                className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs surface-elevated"
+                className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs surface-elevated min-w-0 overflow-hidden"
                 style={{ opacity: online ? 1 : 0.55 }}
               >
                 <span
-                  className={`w-2 h-2 rounded-full ${
+                  className={`shrink-0 w-2 h-2 rounded-full ${
                     online ? chip.dot : "bg-slate-500"
                   }`}
                 />
-                <span className="font-medium truncate">{chip.label}</span>
+                <span className="font-medium truncate min-w-0">{chip.label}</span>
                 {online ? (
-                  <span className="ml-auto text-[13.5px] text-emerald-400 font-mono-num">
+                  <span className="ml-auto shrink-0 text-[13.5px] text-emerald-400 font-mono-num">
                     ON
                   </span>
                 ) : (
                   <span
-                    className="ml-auto text-[13.5px] font-mono-num"
+                    className="ml-auto shrink-0 text-[13.5px] font-mono-num"
                     style={{ color: "var(--text-muted)" }}
                   >
                     ...
@@ -217,9 +217,8 @@ export function Sidebar({
             return (
               <motion.button
                 key={item.request_id}
-                layout
                 onClick={() => onSelectWorkflow(item.request_id)}
-                className="w-full text-left p-3 rounded-xl transition cursor-pointer border"
+                className="w-full text-left p-3 rounded-xl transition cursor-pointer border min-w-0 overflow-hidden"
                 style={{
                   backgroundColor: active
                     ? "rgba(99, 102, 241, 0.14)"
@@ -229,31 +228,31 @@ export function Sidebar({
                     : "transparent",
                 }}
               >
-                <div className="flex items-start justify-between gap-2 mb-1">
-                  <p className="text-xs font-semibold line-clamp-2 leading-snug">
+                <div className="flex items-start justify-between gap-2 mb-1 min-w-0">
+                  <p className="min-w-0 flex-1 break-words text-xs font-semibold line-clamp-2 leading-snug">
                     {item.user_query || item.objective || item.request_id}
                   </p>
                   <span
-                    className="text-[13.5px] shrink-0 font-mono-num"
+                    className="text-[13.5px] shrink-0 whitespace-nowrap font-mono-num"
                     style={{ color: "var(--text-muted)" }}
                   >
                     {formatDate(item.created_at)}
                   </span>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 mt-2">
-                  <div className="flex items-center gap-1 flex-wrap">
+                <div className="flex items-center justify-between gap-2 mt-2 min-w-0">
+                  <div className="flex items-center gap-1 flex-wrap min-w-0">
                     {item.departments.slice(0, 4).map((d) => (
                       <span
                         key={d}
                         title={d}
-                        className={`w-2 h-2 rounded-full ${
+                        className={`shrink-0 w-2 h-2 rounded-full ${
                           DEPT_COLORS[d] || "bg-slate-400"
                         }`}
                       />
                     ))}
                     <span
-                      className="text-[13.5px] ml-1"
+                      className="text-[13.5px] ml-1 whitespace-nowrap"
                       style={{ color: "var(--text-muted)" }}
                     >
                       {item.records_count} rec
@@ -261,27 +260,27 @@ export function Sidebar({
                   </div>
 
                   {item.decision_status === "approved" ? (
-                    <span className="inline-flex items-center gap-1 text-[13.5px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400">
+                    <span className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 text-[13.5px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400">
                       <CheckCircle2 className="w-2.5 h-2.5" />
                       Approved
                     </span>
                   ) : item.decision_status === "revision_requested" ? (
-                    <span className="inline-flex items-center gap-1 text-[13.5px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-400">
+                    <span className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 text-[13.5px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-400">
                       <AlertTriangle className="w-2.5 h-2.5" />
                       Revision
                     </span>
                   ) : item.decision_status === "rejected" ? (
-                    <span className="inline-flex items-center gap-1 text-[13.5px] font-semibold px-1.5 py-0.5 rounded-full bg-rose-500/15 text-rose-400">
+                    <span className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 text-[13.5px] font-semibold px-1.5 py-0.5 rounded-full bg-rose-500/15 text-rose-400">
                       <XCircle className="w-2.5 h-2.5" />
                       Rejected
                     </span>
                   ) : item.workflow_status === "partial" ? (
-                    <span className="inline-flex items-center gap-1 text-[13.5px] font-medium px-1.5 py-0.5 rounded-full bg-amber-500/10 text-amber-400">
+                    <span className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 text-[13.5px] font-medium px-1.5 py-0.5 rounded-full bg-amber-500/10 text-amber-400">
                       <Clock className="w-2.5 h-2.5" />
                       Partial
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 text-[13.5px] font-medium px-1.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-400">
+                    <span className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 text-[13.5px] font-medium px-1.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-400">
                       {item.workflow_status}
                     </span>
                   )}

@@ -46,7 +46,6 @@ def build_initial_state(
         "request_id": request_id or str(uuid.uuid4()),
         "memory_context": {},
         "agent_results": {},
-        "prediction_results": {},
         "optimization_results": {},
         "scenarios": [],
         "pending_components": [],
@@ -83,7 +82,6 @@ def _collect_unimplemented_agents(
 def build_supervisor_graph(
     llm=None,
     max_workers: int = 4,
-    prediction_component: Callable | None = None,
     optimization_engine: Callable | None = None,
     memory_resolver: Any | None = None,
     memory_manager: Any | None = None,
@@ -182,7 +180,6 @@ def build_supervisor_graph(
                 and hasattr(request, "departments")
                 and hasattr(request, "objective")
                 and not (getattr(request, "departments", None) or [])
-                and not getattr(request, "requires_prediction", False)
                 and not getattr(request, "requires_optimization", False)
                 and not (getattr(request, "objective", "") or "").strip()
             ):
@@ -338,7 +335,7 @@ def build_supervisor_graph(
         }
 
     # ----------------------------------
-    # Node 6: Post-Execution (Prediction & Optimization)
+    # Node 6: Post-Execution (OR Optimization)
     # ----------------------------------
     def post_execution_node(state: BusinessState) -> dict[str, Any]:
         ctx = _get_ctx(state)
@@ -348,7 +345,6 @@ def build_supervisor_graph(
 
         working_state: BusinessState = {
             **state,
-            "prediction_results": dict(state.get("prediction_results", {})),
             "optimization_results": dict(state.get("optimization_results", {})),
             "scenarios": list(state.get("scenarios", [])),
             "pending_components": list(state.get("pending_components", [])),
@@ -359,7 +355,6 @@ def build_supervisor_graph(
             post_execution_fn(
                 state=working_state,
                 request=request,
-                prediction_component=prediction_component,
                 optimization_engine=optimization_engine,
             )
         except Exception as error:
@@ -368,7 +363,6 @@ def build_supervisor_graph(
             )
 
         return {
-            "prediction_results": working_state["prediction_results"],
             "optimization_results": working_state["optimization_results"],
             "scenarios": working_state["scenarios"],
             "pending_components": working_state["pending_components"],

@@ -211,12 +211,11 @@ def test_estimate_query_complexity_tiers():
     assert med["complexity_level"] == "medium"
     assert 3 <= med["complexity_score"] <= 5
 
-    # High: 3 departments + prediction + optimization + constraints
+    # High: 3 departments + optimization + constraints
     high_req = BusinessRequest(
-        user_query="Analyze Q3 sales, finance, and inventory then forecast demand and optimize budget",
+        user_query="Analyze Q3 sales, finance, and inventory then optimize budget",
         objective="Optimize company plan",
         departments=["Sales", "Finance", "Inventory"],
-        requires_prediction=True,
         requires_optimization=True,
         constraints={"budget": 500000},
     )
@@ -288,7 +287,6 @@ def test_post_execution_escalation_rules():
     res_ok = evaluate_post_execution_escalation(
         state={"request": {"escalation_level": "none", "escalation_reasons": []}},
         department_summaries=[healthy_dept],
-        prediction=None,
         optimization=None,
         workflow_status="completed",
     )
@@ -300,7 +298,6 @@ def test_post_execution_escalation_rules():
     res_fail = evaluate_post_execution_escalation(
         state={"request": {}},
         department_summaries=[failed_dept],
-        prediction=None,
         optimization=None,
         workflow_status="partial",
     )
@@ -311,7 +308,6 @@ def test_post_execution_escalation_rules():
     res_part = evaluate_post_execution_escalation(
         state={"request": {}},
         department_summaries=[partial_dept],
-        prediction=None,
         optimization=None,
         workflow_status="partial",
     )
@@ -320,16 +316,28 @@ def test_post_execution_escalation_rules():
 
     # Infeasible optimization -> required
     infeasible_opt = SimpleNamespace(
-        scenarios=[SimpleNamespace(feasible=False), SimpleNamespace(feasible=False)]
+        scenarios=[SimpleNamespace(feasible=False, solver_status="infeasible"), SimpleNamespace(feasible=False, solver_status="infeasible")]
     )
     res_opt = evaluate_post_execution_escalation(
         state={"request": {}},
         department_summaries=[healthy_dept],
-        prediction=None,
         optimization=infeasible_opt,
         workflow_status="completed",
     )
     assert res_opt["escalation_level"] == "required"
+
+    # Unbounded optimization -> required
+    unbounded_opt = SimpleNamespace(
+        scenarios=[SimpleNamespace(feasible=False, solver_status="unbounded")]
+    )
+    res_unb = evaluate_post_execution_escalation(
+        state={"request": {}},
+        department_summaries=[healthy_dept],
+        optimization=unbounded_opt,
+        workflow_status="completed",
+    )
+    assert res_unb["escalation_level"] == "required"
+    assert any("unbounded" in r.lower() for r in res_unb["escalation_reasons"])
 
     # Finance budget overrun / negative net profit -> required
     fin_dept = SimpleNamespace(
@@ -341,7 +349,6 @@ def test_post_execution_escalation_rules():
     res_fin = evaluate_post_execution_escalation(
         state={"request": {}},
         department_summaries=[fin_dept],
-        prediction=None,
         optimization=None,
         workflow_status="completed",
     )
@@ -357,7 +364,6 @@ def test_post_execution_escalation_rules():
     res_mkt = evaluate_post_execution_escalation(
         state={"request": {}},
         department_summaries=[mkt_dept],
-        prediction=None,
         optimization=None,
         workflow_status="completed",
     )
@@ -373,7 +379,6 @@ def test_post_execution_escalation_rules():
     res_inv = evaluate_post_execution_escalation(
         state={"request": {}},
         department_summaries=[inv_dept],
-        prediction=None,
         optimization=None,
         workflow_status="completed",
     )
