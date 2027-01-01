@@ -22,7 +22,6 @@ from app.agents.finance.tools import FINANCE_TOOL_SCHEMAS, build_finance_tool_ex
 from app.contracts.agent_input import AgentInput
 from app.contracts.agent_output import AgentOutput, Finding, Recommendation
 from app.contracts.optimization_contracts import OptimizationOutput, Scenario
-from app.contracts.prediction_contracts import PredictionOutput
 from app.contracts.supervisor_schemas import BusinessRequest, Task
 from app.contracts.workflow_state import BusinessState
 from app.data.sources.finance_loader import (
@@ -661,7 +660,7 @@ def test_12_orchestrator_dag_execution_with_upstream_dependency_and_post_process
 ):
     """
     End-to-end Orchestrator integration test:
-    SalesAgent (mocked) -> FinanceAgent (PostgreSQL path mocked) -> Prediction -> Optimization.
+    SalesAgent (mocked) -> FinanceAgent (PostgreSQL path mocked) -> Optimization.
     """
     monkeypatch.setattr(
         "app.agents.finance.agent.load_finance_dataframe",
@@ -706,7 +705,6 @@ def test_12_orchestrator_dag_execution_with_upstream_dependency_and_post_process
         },
         time_period="Q4 2026",
         departments=["Sales", "Finance"],
-        requires_prediction=True,
         requires_optimization=True,
     )
 
@@ -736,7 +734,6 @@ def test_12_orchestrator_dag_execution_with_upstream_dependency_and_post_process
         "request": request.model_dump(),
         "execution_plan": [t.model_dump() for t in routed_tasks],
         "agent_results": {},
-        "prediction_results": {},
         "optimization_results": {},
         "scenarios": [],
         "pending_components": [],
@@ -757,36 +754,6 @@ def test_12_orchestrator_dag_execution_with_upstream_dependency_and_post_process
     assert fin_out.status == "completed"
     assert fin_out.metrics["pnl"]["total_revenue"] == 13500.0
     assert "product_unit_economics" in fin_out.data
-
-    def _mock_prediction(pred_input):
-        assert "task_finance_1" in pred_input.agent_results
-        return PredictionOutput(
-            request_id=pred_input.request_id,
-            status="completed",
-            forecasts={
-                "PROD_001": {
-                    "target": "PROD_001",
-                    "periods": ["2026-12"],
-                    "predicted_values": [25.0],
-                    "unit": "units",
-                }
-            },
-        )
-
-    def _mock_prediction(pred_input):
-        assert any(k in pred_input.agent_results for k in ("FinanceAgent", "task_finance_1"))
-        return PredictionOutput(
-            request_id=pred_input.request_id,
-            status="completed",
-            forecasts={
-                "PROD_001": {
-                    "target": "PROD_001",
-                    "periods": ["2026-12"],
-                    "predicted_values": [25.0],
-                    "unit": "units",
-                }
-            },
-        )
 
     def _mock_optimization(opt_input):
         assert any(k in opt_input.agent_results for k in ("FinanceAgent", "task_finance_1"))
@@ -810,12 +777,12 @@ def test_12_orchestrator_dag_execution_with_upstream_dependency_and_post_process
     final_state = process_post_execution(
         state=state,
         request=request,
-        prediction_component=_mock_prediction,
         optimization_engine=_mock_optimization,
     )
 
     assert not final_state["errors"], f"Post-execution errors: {final_state['errors']}"
-    assert final_state["prediction_results"]["status"] == "completed"
+    assert final_state["optimization_results"]["status"] == "completed"
+    assert len(final_state["scenarios"]) == 1
 
 
 def test_tool_schema_and_date_resolver():
