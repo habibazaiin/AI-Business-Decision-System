@@ -74,7 +74,6 @@ def test_independent_agents_continue_after_failure(monkeypatch):
         constraints={},
         time_period="last quarter",
         departments=["Sales", "Finance", "Marketing"],
-        requires_prediction=False,
         requires_optimization=False,
     )
 
@@ -242,7 +241,6 @@ def test_partial_agent_result_is_preserved_and_used(monkeypatch):
         constraints={},
         time_period="last quarter",
         departments=["Sales", "Marketing"],
-        requires_prediction=False,
         requires_optimization=False,
     )
 
@@ -312,7 +310,6 @@ def test_circular_dependency_raises_error():
         constraints={},
         time_period="last quarter",
         departments=["Sales", "Finance"],
-        requires_prediction=False,
         requires_optimization=False,
     )
 
@@ -367,7 +364,6 @@ def test_unknown_dependency_raises_error():
         constraints={},
         time_period="last quarter",
         departments=["Sales"],
-        requires_prediction=False,
         requires_optimization=False,
     )
 
@@ -422,7 +418,6 @@ def test_duplicate_task_ids_raise_error():
         constraints={},
         time_period="last quarter",
         departments=["Sales", "Finance"],
-        requires_prediction=False,
         requires_optimization=False,
     )
 

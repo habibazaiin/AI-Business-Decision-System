@@ -18,8 +18,10 @@ import {
   fetchMermaid,
   fetchWorkflowDetail,
   fetchWorkflows,
+  reoptimizeWorkflow,
   streamWorkflow,
   submitDecision,
+  type ReoptimizeConstraints,
 } from "./api";
 import { AgentExecutionCanvas } from "./components/AgentExecutionCanvas";
 import {
@@ -359,6 +361,17 @@ export default function App() {
     showToast(`Scenario ${scenarioId} marked as ${decision.replace("_", " ")}`);
   };
 
+  const handleReoptimize = async (constraints: ReoptimizeConstraints) => {
+    const res = await reoptimizeWorkflow({
+      requestId: activeRequestId || "interactive-or",
+      objective: finalData?.overview || query,
+      agentResults: rawAgentResults,
+      ...constraints,
+    });
+    setOptimization(res.optimization);
+    showToast("Re-solved scenarios with Google OR-Tools!");
+  };
+
   const tabs: Array<{ id: ActiveTab; label: string; icon: any; badge?: string }> = [
     {
       id: "execution",
@@ -386,7 +399,7 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen flex">
+    <div className="min-h-screen flex overflow-x-clip">
       <Sidebar
         health={health}
         workflows={workflows}
@@ -403,7 +416,7 @@ export default function App() {
       <main className="flex-1 min-w-0 flex flex-col">
         {/* Top Command Header */}
         <header
-          className="px-6 py-4 border-b flex items-center justify-between gap-4 sticky top-0 z-20 backdrop-blur-md"
+          className="px-6 py-4 border-b flex flex-wrap items-center justify-between gap-4 gap-y-2 sticky top-0 z-20 backdrop-blur-md"
           style={{
             backgroundColor:
               theme === "dark"
@@ -412,13 +425,13 @@ export default function App() {
             borderColor: "var(--border-subtle)",
           }}
         >
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex flex-wrap items-center gap-3 min-w-0">
             <div className="text-sm font-bold truncate">
               BASEER • Executive Decision Workspace
             </div>
             {finalData && (
               <span
-                className={`text-[13.5px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
+                className={`shrink-0 whitespace-nowrap text-[13.5px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
                   finalData.workflow_status === "completed"
                     ? "bg-emerald-500/15 text-emerald-400"
                     : finalData.workflow_status === "partial" ||
@@ -446,7 +459,7 @@ export default function App() {
                     : "bg-slate-500/15 text-slate-300";
                 return (
                   <span
-                    className={`text-[13.5px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${badgeClass}`}
+                    className={`shrink-0 whitespace-nowrap text-[13.5px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${badgeClass}`}
                   >
                     {lvl} complexity
                   </span>
@@ -454,11 +467,11 @@ export default function App() {
               })()}
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {/* Memory Toggle */}
             <button
               onClick={() => setUseMemory((v) => !v)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition cursor-pointer ${
+              className={`whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition cursor-pointer ${
                 useMemory
                   ? "bg-emerald-500/12 border-emerald-500/35 text-emerald-400"
                   : "surface-elevated"
@@ -472,7 +485,7 @@ export default function App() {
             {/* Scenario Preview Toggle */}
             <button
               onClick={() => setPreviewScenarios((v) => !v)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition cursor-pointer ${
+              className={`whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition cursor-pointer ${
                 previewScenarios
                   ? "bg-violet-500/15 border-violet-500/40 text-violet-400"
                   : "surface-elevated"
@@ -585,11 +598,11 @@ export default function App() {
 
           {/* Error Strip */}
           {errors.length > 0 && (
-            <div className="rounded-xl p-3.5 border border-rose-500/30 bg-rose-500/10 text-xs text-rose-300 space-y-1">
+            <div className="rounded-xl p-3.5 border border-rose-500/30 bg-rose-500/10 text-xs text-rose-300 space-y-1 overflow-hidden">
               {errors.map((err, i) => (
-                <div key={i} className="flex items-start gap-2">
+                <div key={i} className="flex items-start gap-2 min-w-0">
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{sanitizeDiagnosticText(err)}</span>
+                  <span className="min-w-0 break-words [overflow-wrap:anywhere]">{sanitizeDiagnosticText(err)}</span>
                 </div>
               ))}
             </div>
@@ -635,7 +648,7 @@ export default function App() {
                         style={{ color: "var(--text-primary)" }}
                       >
                         {(finalData.escalation_reasons || []).map((reason, idx) => (
-                          <li key={idx}>{reason}</li>
+                          <li key={idx} className="break-words">{reason}</li>
                         ))}
                       </ul>
                     </div>
@@ -713,7 +726,7 @@ export default function App() {
                       </div>
                       <p
                         dir="auto"
-                        className="text-sm leading-relaxed whitespace-pre-line"
+                        className="text-sm leading-relaxed whitespace-pre-line break-words"
                         style={{ color: "var(--text-primary)" }}
                       >
                         {finalData.executive_summary}
@@ -749,7 +762,7 @@ export default function App() {
                 <button
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`relative px-4 py-2.5 text-xs font-semibold flex items-center gap-2 shrink-0 transition cursor-pointer ${
+                  className={`relative px-4 py-2.5 text-xs font-semibold flex items-center gap-2 shrink-0 whitespace-nowrap transition cursor-pointer ${
                     active ? "text-indigo-400" : ""
                   }`}
                   style={
@@ -816,6 +829,7 @@ export default function App() {
                   requestId={activeRequestId || undefined}
                   existingDecision={existingDecision}
                   onDecisionSubmit={handleDecisionSubmit}
+                  onReoptimize={handleReoptimize}
                   onEnablePreview={() => {
                     setPreviewScenarios(true);
                     showToast(

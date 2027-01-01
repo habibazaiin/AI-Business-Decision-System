@@ -2,7 +2,6 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from app.contracts.agent_output import AgentOutput
 from app.contracts.optimization_contracts import OptimizationOutput, Scenario
-from app.contracts.prediction_contracts import PredictionOutput
 from app.contracts.supervisor_schemas import BusinessRequest, Task
 from app.orchestration.run_supervisor import stream_supervisor
 from app.orchestration.supervisor_graph import (
@@ -38,7 +37,7 @@ def test_get_supervisor_mermaid_renders_workflow():
         assert expected in mermaid
 
 
-def test_graph_happy_path_with_agents_prediction_optimization_and_memory():
+def test_graph_happy_path_with_agents_optimization_and_memory():
     saved_payloads = []
 
     class FakeMemoryManager:
@@ -49,9 +48,8 @@ def test_graph_happy_path_with_agents_prediction_optimization_and_memory():
     def fake_understand(llm, user_query):
         return BusinessRequest(
             user_query=user_query,
-            objective="Analyze finance, forecast demand, and optimize budget.",
+            objective="Analyze finance and optimize budget.",
             departments=["Finance"],
-            requires_prediction=True,
             requires_optimization=True,
         )
 
@@ -76,30 +74,24 @@ def test_graph_happy_path_with_agents_prediction_optimization_and_memory():
         state["execution_plan"][0]["status"] = "completed"
         return {"F1": out}
 
-    def fake_prediction(pred_input):
-        return PredictionOutput(
-            request_id=pred_input.request_id,
-            status="completed",
-        )
-
     def fake_optimization(opt_input):
         return OptimizationOutput(
             request_id=opt_input.request_id,
             status="completed",
             scenarios=[
                 Scenario(
-                    scenario_id="S1",
-                    name="Balanced",
+                    scenario_id="SCN-BALANCED",
+                    name="Balanced Scenario",
                     description="Balanced budget plan.",
                     feasible=True,
+                    solver_status="optimal",
                 )
             ],
-            recommended_scenario_id="S1",
+            recommended_scenario_id="SCN-BALANCED",
         )
 
     graph = build_supervisor_graph(
         llm=object(),
-        prediction_component=fake_prediction,
         optimization_engine=fake_optimization,
         memory_manager=FakeMemoryManager(),
         understand_fn=fake_understand,
@@ -111,7 +103,6 @@ def test_graph_happy_path_with_agents_prediction_optimization_and_memory():
 
     assert result["final_response_data"]["workflow_status"] == "completed"
     assert result["selected_agents"] == ["FinanceAgent"]
-    assert result["prediction_results"]["status"] == "completed"
     assert result["optimization_results"]["status"] == "completed"
     assert result["memory_context"]["saved_memory_ids"] == ["mem-1"]
     assert len(saved_payloads) == 1

@@ -4,7 +4,6 @@ from app.contracts.response_contracts import (
     DepartmentSummary,
     FinalResponse,
 )
-from app.contracts.prediction_contracts import PredictionOutput
 from app.contracts.optimization_contracts import OptimizationOutput
 from app.orchestration.query_guardrails import evaluate_post_execution_escalation
 
@@ -106,7 +105,6 @@ def _build_department_summaries(
 
 def _build_overview(
     department_summaries: list[DepartmentSummary],
-    prediction: PredictionOutput | None,
     optimization: OptimizationOutput | None,
 ) -> str:
 
@@ -135,11 +133,6 @@ def _build_overview(
         f"Failed: {failed_agents}",
     ]
 
-    if prediction is not None:
-        parts.append(
-            f"Prediction status: {prediction.status}"
-        )
-
     if optimization is not None:
         parts.append(
             f"Optimization status: {optimization.status}"
@@ -152,7 +145,6 @@ def _build_executive_summary(
     workflow_status: str,
     overview: str,
     department_summaries: list[DepartmentSummary],
-    prediction: PredictionOutput | None,
     optimization: OptimizationOutput | None,
     pending_components: list[str],
     risks: list[str],
@@ -182,13 +174,6 @@ def _build_executive_summary(
                 lines.append(
                     f"  * Recommendation ({rec.priority}): {rec.action}"
                 )
-
-    if prediction is not None:
-        lines.append("")
-        lines.append(
-            f"Prediction [{prediction.status}]: "
-            f"{len(prediction.forecasts)} forecast target(s)."
-        )
 
     if optimization is not None:
         lines.append("")
@@ -233,7 +218,7 @@ def aggregate_final_response(
     state: dict[str, Any],
 ) -> FinalResponse:
     """
-    Aggregate department, prediction, and optimization results
+    Aggregate department and optimization results
     into one validated FinalResponse.
     """
 
@@ -241,15 +226,6 @@ def aggregate_final_response(
         state.get("agent_results", {}),
         execution_plan=state.get("execution_plan"),
     )
-
-    prediction_data = state.get("prediction_results")
-
-    prediction = None
-
-    if prediction_data:
-        prediction = PredictionOutput.model_validate(
-            prediction_data
-        )
 
     optimization_data = state.get("optimization_results")
 
@@ -357,14 +333,6 @@ def aggregate_final_response(
 
         errors.extend(department.errors)
 
-    if prediction is not None:
-        assumptions.extend(prediction.assumptions)
-        risks.extend(prediction.risks)
-
-        errors.extend(
-            _extract_component_errors(prediction.errors)
-        )
-
     if optimization is not None:
         assumptions.extend(optimization.assumptions)
 
@@ -376,9 +344,6 @@ def aggregate_final_response(
         item.status
         for item in department_summaries
     ]
-
-    if prediction is not None:
-        component_statuses.append(prediction.status)
 
     if optimization is not None:
         component_statuses.append(optimization.status)
@@ -413,7 +378,6 @@ def aggregate_final_response(
 
     overview = _build_overview(
         department_summaries,
-        prediction,
         optimization,
     )
 
@@ -429,7 +393,6 @@ def aggregate_final_response(
     escalation = evaluate_post_execution_escalation(
         state=state,
         department_summaries=department_summaries,
-        prediction=prediction,
         optimization=optimization,
         workflow_status=workflow_status,
     )
@@ -438,7 +401,6 @@ def aggregate_final_response(
         workflow_status=workflow_status,
         overview=overview,
         department_summaries=department_summaries,
-        prediction=prediction,
         optimization=optimization,
         pending_components=pending_components,
         risks=deduped_risks,
@@ -453,7 +415,6 @@ def aggregate_final_response(
         overview=overview,
         executive_summary=executive_summary,
         department_summaries=department_summaries,
-        prediction=prediction,
         optimization=optimization,
         pending_components=pending_components,
         assumptions=deduped_assumptions,

@@ -11,12 +11,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.api.demo_scenarios import build_preview_optimization_engine
 from app.api.memory_service import MemoryService
 from app.contracts.optimization_contracts import OptimizationInput
+from app.optimization import run_business_optimization
 from app.orchestration.agent_capability_registry import AGENT_REGISTRY
 from app.orchestration.agent_executor_registry import get_implemented_agents
-from app.orchestration.input_builder import build_optimization_input
+from app.orchestration.input_builder import (
+    build_optimization_input,
+    extract_agent_data,
+)
 from app.orchestration.llm_config import (
     get_context_window_config,
     get_llm,
@@ -210,18 +213,12 @@ async def stream_workflow(body: WorkflowRunRequest):
             if body.use_memory:
                 resolver, manager = memory_service.get_resolver_and_manager(llm)
 
-            preview_engine = (
-                build_preview_optimization_engine()
-                if body.preview_scenarios
-                else None
-            )
-
             push_event("workflow_started", {"user_query": query})
 
             for node_name, node_update, merged_state in stream_supervisor(
                 llm=llm,
                 user_query=query,
-                optimization_engine=preview_engine,
+                optimization_engine=run_business_optimization,
                 memory_resolver=resolver,
                 memory_manager=manager,
                 on_task_event=handle_task_event,
@@ -258,7 +255,6 @@ async def stream_workflow(body: WorkflowRunRequest):
             )
             if (
                 body.preview_scenarios
-                and preview_engine is not None
                 and not is_non_analysis
                 and not final_state.get("optimization_results")
                 and final_state.get("request")
@@ -277,11 +273,9 @@ async def stream_workflow(body: WorkflowRunRequest):
                         })(),
                         request_id=final_state.get("request_id", ""),
                         agent_results=final_state.get("agent_results", {}),
-                        prediction_results=final_state.get("prediction_results", {}),
                     ).agent_results,
-                    prediction_results=final_state.get("prediction_results", {}),
                 )
-                opt_output = preview_engine(opt_input)
+                opt_output = run_business_optimization(opt_input)
                 final_state = {
                     **final_state,
                     "optimization_results": opt_output.model_dump(mode="json"),
@@ -328,3 +322,55 @@ async def stream_workflow(body: WorkflowRunRequest):
             "X-Accel-Buffering": "no",
         },
     )
+
+
+class ReoptimizeRequest(BaseModel):
+    budget: float | None = None
+    marketing_budget: float | None = None
+    warehouse_capacity: float | None = None
+    min_margin_pct: float | None = None
+    min_revenue: float | None = None
+    allow_unbounded: bool = False
+    objective: str = ""
+    agent_results: dict[str, Any] = Field(default_factory=dict)
+
+
+@app.post("/api/workflows/{request_id}/reoptimize")
+def reoptimize_workflow(request_id: str, body: ReoptimizeRequest) -> dict[str, Any]:
+    constraints: dict[str, Any] = {}
+    if body.budget is not None:
+        constraints["budget"] = body.budget
+    if body.marketing_budget is not None:
+        constraints["marketing_budget"] = body.marketing_budget
+    if body.warehouse_capacity is not None:
+        constraints["warehouse_capacity"] = body.warehouse_capacity
+    if body.min_margin_pct is not None:
+        constraints["min_margin_pct"] = body.min_margin_pct
+    if body.min_revenue is not None:
+        constraints["min_revenue"] = body.min_revenue
+    if body.allow_unbounded:
+        constraints["allow_unbounded"] = True
+
+    raw_results = body.agent_results or {}
+    if not raw_results:
+        detail = memory_service.get_workflow_detail(request_id)
+        if detail and isinstance(detail.get("department_results"), dict):
+            raw_results = detail["department_results"]
+
+    # Avoid double-wrapping when caller already passes agent_name -> list[dict]
+    if raw_results and all(isinstance(v, list) for v in raw_results.values()):
+        extracted_results = raw_results
+    else:
+        extracted_results = extract_agent_data(raw_results)
+
+    opt_input = OptimizationInput(
+        request_id=request_id,
+        objective=body.objective or "Re-optimize business resources under updated constraints",
+        constraints=constraints,
+        agent_results=extracted_results,
+    )
+    opt_output = run_business_optimization(opt_input)
+    return {
+        "status": "ok",
+        "optimization": opt_output.model_dump(mode="json"),
+    }

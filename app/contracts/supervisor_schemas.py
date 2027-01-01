@@ -27,24 +27,9 @@ class BusinessRequest(BaseModel):
         description="Business departments relevant to the request"
     )
 
-    requires_prediction: bool = Field(
-        default=False,
-        description="Whether predictive analysis is required"
-    )
-
     requires_optimization: bool = Field(
         default=False,
         description="Whether optimization is required"
-    )
-
-    forecast_targets: list[str] = Field(
-        default_factory=list,
-        description="Business metrics or targets that need to be forecasted"
-    )
-
-    forecast_frequency: Optional[str] = Field(
-        default=None,
-        description="Forecast frequency such as daily, weekly, or monthly"
     )
 
     decision_variables: list[str] = Field(

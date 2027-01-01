@@ -159,7 +159,6 @@ class MemoryService:
             "created_at": memories[0].created_at.isoformat(),
             "request": None,
             "department_results": {},
-            "prediction": None,
             "optimization": None,
             "final_response_data": None,
             "final_response": "",
@@ -180,8 +179,6 @@ class MemoryService:
                     or memory.memory_id
                 )
                 detail["department_results"][key] = parsed
-            elif memory.memory_type == "prediction" and isinstance(parsed, dict):
-                detail["prediction"] = parsed
             elif memory.memory_type == "optimization" and isinstance(parsed, dict):
                 detail["optimization"] = parsed
             elif memory.memory_type == "final_summary" and isinstance(parsed, dict):

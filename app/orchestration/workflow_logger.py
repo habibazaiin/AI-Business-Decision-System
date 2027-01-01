@@ -481,7 +481,6 @@ class WorkflowTraceLogger:
             lines.append(f"  time_period           : {req.get('time_period')}")
             lines.append(f"  departments           : {req.get('departments', [])}")
             lines.append(f"  constraints           : {json.dumps(req.get('constraints', {}), ensure_ascii=False, default=str)}")
-            lines.append(f"  requires_prediction   : {req.get('requires_prediction', False)}")
             lines.append(f"  requires_optimization : {req.get('requires_optimization', False)}")
             lines.append(
                 f"  complexity            : {req.get('complexity_level', 'low')} "
@@ -543,11 +542,9 @@ class WorkflowTraceLogger:
             return
 
         elif node_name == "post_execution":
-            pred = upd.get("prediction_results") or state.get("prediction_results") or {}
             opt = upd.get("optimization_results") or state.get("optimization_results") or {}
             scenarios = upd.get("scenarios") or state.get("scenarios") or []
             pending = upd.get("pending_components") or state.get("pending_components") or []
-            lines.append(f"  prediction_keys     : {list(pred.keys()) if isinstance(pred, dict) else []}")
             lines.append(f"  optimization_status : {opt.get('status') if isinstance(opt, dict) else None}")
             lines.append(f"  scenarios_count     : {len(scenarios)}")
             lines.append(f"  pending_components  : {pending}")

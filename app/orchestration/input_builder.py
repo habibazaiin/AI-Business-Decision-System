@@ -4,7 +4,6 @@ from typing import Optional, Any
 
 from app.contracts.agent_input import AgentInput
 from app.contracts.supervisor_schemas import BusinessRequest, Task
-from app.contracts.prediction_contracts import PredictionInput
 from app.contracts.optimization_contracts import OptimizationInput
 
 _ISO_DATE_RE = re.compile(r"\b(20\d{2}-\d{2}-\d{2})\b")
@@ -144,82 +143,10 @@ def extract_agent_data(
     return extracted_data
 
 
-def extract_historical_data(
-    agent_results: dict[str, Any]
-) -> dict[str, Any]:
-    """
-    Extract historical data explicitly provided by department agents.
-
-    Each agent should place its historical time-series data
-    under the 'historical_data' key inside AgentOutput.data.
-    If not present in data, checks AgentOutput.metrics for
-    'historical_data' or 'monthly_trends'.
-    """
-
-    historical_data = {}
-
-    for task_id, result in agent_results.items():
-        if isinstance(result, dict):
-            agent_name = result.get("agent_name", "UnknownAgent")
-            status = result.get("status", "failed")
-            agent_data = result.get("data", {})
-            agent_metrics = result.get("metrics", {})
-        else:
-            agent_name = result.agent_name
-            status = result.status
-            agent_data = result.data
-            agent_metrics = getattr(result, "metrics", {})
-
-        series = None
-        if isinstance(agent_data, dict) and "historical_data" in agent_data:
-            series = agent_data["historical_data"]
-        elif isinstance(agent_metrics, dict):
-            if "historical_data" in agent_metrics:
-                series = agent_metrics["historical_data"]
-            elif "monthly_trends" in agent_metrics:
-                series = agent_metrics["monthly_trends"]
-
-        if series is None:
-            continue
-
-        historical_data.setdefault(
-            agent_name, []
-        ).append({
-            "task_id": task_id,
-            "status": status,
-            "data": series
-        })
-
-    return historical_data
-
-
-def build_prediction_input(
-    request: BusinessRequest,
-    request_id: str,
-    agent_results: dict[str, Any],
-) -> PredictionInput:
-
-    extracted_data = extract_agent_data(agent_results)
-
-    historical_data = extract_historical_data(agent_results)
-
-    return PredictionInput(
-        request_id=request_id,
-        user_query=request.user_query,
-        objective=request.objective,
-        time_period=request.time_period,
-        forecast_targets=request.forecast_targets,
-        forecast_frequency=request.forecast_frequency,
-        agent_results=extracted_data,
-        historical_data=historical_data
-    )
-
-
 def build_optimization_input(
     request: BusinessRequest,
     request_id: str,
     agent_results: dict[str, Any],
-    prediction_results: Optional[dict[str, Any]] = None,
 ) -> OptimizationInput:
 
     extracted_data = extract_agent_data(agent_results)
@@ -230,5 +157,4 @@ def build_optimization_input(
         constraints=request.constraints,
         decision_variables=request.decision_variables,
         agent_results=extracted_data,
-        prediction_results=prediction_results or {}
     )

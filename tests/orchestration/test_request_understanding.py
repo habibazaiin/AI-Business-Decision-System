@@ -21,14 +21,12 @@ def test_understand_request_rejects_empty_query():
 
 
 def test_understand_request_preserves_original_user_query():
-    original_query = "Analyze Q4 revenue and forecast next 3 months."
+    original_query = "Analyze Q4 revenue and optimize budget allocation."
     mock_result = BusinessRequest(
         user_query="ALTERED QUERY BY LLM",
-        objective="Analyze revenue and forecast demand.",
+        objective="Analyze revenue and optimize budget.",
         departments=["Finance", "Sales"],
-        requires_prediction=True,
-        forecast_targets=["revenue"],
-        forecast_frequency="monthly",
+        requires_optimization=True,
     )
     llm, _ = _make_mock_llm(mock_result)
 
@@ -36,7 +34,7 @@ def test_understand_request_preserves_original_user_query():
     assert result.user_query == original_query
 
 
-def test_prompt_includes_prediction_and_optimization_fields():
+def test_prompt_includes_optimization_fields_and_excludes_prediction():
     mock_result = BusinessRequest(
         user_query="Optimize budget.",
         objective="Maximize profit.",
@@ -46,8 +44,10 @@ def test_prompt_includes_prediction_and_optimization_fields():
     understand_request(llm, "Optimize budget.")
     prompt = structured.invoke.call_args.args[0]
 
-    assert "forecast_targets" in prompt
-    assert "forecast_frequency" in prompt
+    assert "requires_prediction" not in prompt
+    assert "forecast_targets" not in prompt
+    assert "forecast_frequency" not in prompt
+    assert "requires_optimization" in prompt
     assert "decision_variables" in prompt
     assert "intent_type" in prompt
     assert "greeting_or_help" in prompt

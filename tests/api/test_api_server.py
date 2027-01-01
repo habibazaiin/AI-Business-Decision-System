@@ -132,7 +132,6 @@ def test_stream_workflow_endpoint_emits_sse_and_preview_scenarios(tmp_path, monk
                     },
                 }
             },
-            "prediction_results": {},
             "optimization_results": {},
             "scenarios": [],
             "pending_components": ["Optimization"],
@@ -202,7 +201,6 @@ def test_stream_workflow_skips_preview_scenarios_for_out_of_scope(tmp_path, monk
                 "decision_variables": [],
             },
             "agent_results": {},
-            "prediction_results": {},
             "optimization_results": {},
             "scenarios": [],
             "pending_components": [],
@@ -304,3 +302,53 @@ def test_logs_endpoints_list_read_and_reject_invalid_filenames(tmp_path, monkeyp
     assert client.get("/api/logs/does-not-exist.log").status_code == 404
     assert client.get("/api/logs/..%5Csecret.log").status_code == 404
     assert client.get("/api/logs/not-a-log.txt").status_code == 404
+
+
+def test_reoptimize_endpoint_feasible_and_infeasible_flip():
+    client = TestClient(server.app)
+    agent_results = {
+        "F1": {
+            "agent_name": "FinanceAgent",
+            "status": "completed",
+            "metrics": {
+                "pnl": {
+                    "total_revenue": 500_000.0,
+                    "net_profit": 120_000.0,
+                    "total_expenses": 380_000.0,
+                    "total_operational_cost": 50_000.0,
+                    "total_shipping_cost": 20_000.0,
+                    "total_marketing_cost": 60_000.0,
+                }
+            },
+            "data": {},
+        }
+    }
+
+    ok_res = client.post(
+        "/api/workflows/req-reopt-1/reoptimize",
+        json={
+            "budget": 400_000,
+            "warehouse_capacity": 500,
+            "agent_results": agent_results,
+        },
+    )
+    assert ok_res.status_code == 200
+    opt_ok = ok_res.json()["optimization"]
+    assert opt_ok["status"] == "completed"
+    assert opt_ok["evaluation"]["solver"] == "Google OR-Tools (GLOP)"
+    assert len(opt_ok["scenarios"]) == 3
+    assert opt_ok["recommended_scenario_id"] == "SCN-BALANCED"
+
+    infeas_res = client.post(
+        "/api/workflows/req-reopt-1/reoptimize",
+        json={
+            "budget": 100,
+            "min_revenue": 10_000_000,
+            "agent_results": agent_results,
+        },
+    )
+    assert infeas_res.status_code == 200
+    opt_infeas = infeas_res.json()["optimization"]
+    assert opt_infeas["status"] == "partial"
+    assert opt_infeas["recommended_scenario_id"] is None
+    assert all(s["solver_status"] == "infeasible" for s in opt_infeas["scenarios"])

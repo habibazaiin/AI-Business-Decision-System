@@ -18,7 +18,6 @@ class BusinessMemory(BaseModel):
     memory_type: Literal[
         "business_request",
         "department_result",
-        "prediction",
         "optimization",
         "business_decision",
         "final_summary",

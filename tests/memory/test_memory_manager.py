@@ -41,7 +41,6 @@ def test_save_workflow_memory_uses_real_agent_and_department_names():
                 summary="ROAS is 3.5x.",
             ),
         },
-        "prediction_results": {"request_id": "req-100", "status": "completed"},
         "optimization_results": {"request_id": "req-100", "status": "completed"},
         "final_response_data": {
             "request_id": "req-100",
@@ -52,11 +51,10 @@ def test_save_workflow_memory_uses_real_agent_and_department_names():
 
     saved_ids = manager.save_workflow_memory(state)
 
-    assert len(saved_ids) == 6
+    assert len(saved_ids) == 5
     memory_types = [m.memory_type for m in writer.saved]
     assert "business_request" in memory_types
     assert memory_types.count("department_result") == 2
-    assert "prediction" in memory_types
     assert "optimization" in memory_types
     assert "final_summary" in memory_types
 

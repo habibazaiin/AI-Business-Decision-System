@@ -13,6 +13,7 @@ from app.memory.memory_embedder import MemoryEmbedder
 from app.memory.memory_manager import MemoryManager
 from app.memory.memory_retriever import MemoryRetriever
 from app.memory.memory_writer import MemoryWriter
+from app.optimization import run_business_optimization
 from app.orchestration.llm_config import get_llm
 from app.orchestration.run_supervisor import (
     get_supervisor_mermaid,
@@ -69,6 +70,7 @@ def _run_with_streaming(
         for node_name, update, merged_state in stream_supervisor(
             llm=llm,
             user_query=query,
+            optimization_engine=run_business_optimization,
             memory_resolver=memory_resolver,
             memory_manager=memory_manager,
             on_task_event=trace_logger.log_task_event,
@@ -136,10 +138,7 @@ def print_workflow_trace(state: dict) -> None:
         print(f"  time_period           : {req.get('time_period')}")
         print(f"  departments           : {req.get('departments', [])}")
         print(f"  constraints           : {req.get('constraints', {})}")
-        print(f"  requires_prediction   : {req.get('requires_prediction', False)}")
         print(f"  requires_optimization : {req.get('requires_optimization', False)}")
-        if req.get("forecast_targets"):
-            print(f"  forecast_targets      : {req.get('forecast_targets')}")
         if req.get("decision_variables"):
             print(f"  decision_variables    : {req.get('decision_variables')}")
     else:

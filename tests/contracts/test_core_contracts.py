@@ -3,6 +3,7 @@ from pydantic import ValidationError
 
 from app.contracts.agent_input import AgentInput
 from app.contracts.agent_output import AgentError, AgentOutput, Finding, Recommendation
+from app.contracts.optimization_contracts import Scenario
 from app.contracts.response_contracts import DepartmentSummary, FinalResponse
 from app.contracts.supervisor_schemas import BusinessRequest, Task, TaskPlan
 
@@ -54,14 +55,15 @@ def test_agent_output_valid_and_invalid_status():
 
 def test_business_request_task_and_task_plan():
     req = BusinessRequest(
-        user_query="Forecast next quarter sales.",
-        objective="Predict demand.",
-        requires_prediction=True,
-        forecast_targets=["sales"],
-        forecast_frequency="monthly",
+        user_query="Optimize next quarter budget allocation.",
+        objective="Maximize profit.",
+        requires_optimization=True,
     )
     assert req.constraints == {}
     assert req.decision_variables == []
+    assert not hasattr(req, "requires_prediction")
+    assert not hasattr(req, "forecast_targets")
+    assert not hasattr(req, "forecast_frequency")
 
     task = Task(
         task_id="T1",
@@ -99,3 +101,75 @@ def test_response_contracts_include_task_id_and_executive_summary():
     )
     assert resp.department_summaries[0].task_id == "T2"
     assert "COMPLETED" in resp.executive_summary
+
+
+def test_scenario_solver_status_inference_and_validation():
+    feasible_scn = Scenario(
+        scenario_id="SCN-1",
+        name="Balanced",
+        description="Balanced allocation.",
+        feasible=True,
+    )
+    assert feasible_scn.solver_status == "feasible"
+
+    infeasible_scn = Scenario(
+        scenario_id="SCN-2",
+        name="Growth",
+        description="Over budget.",
+        feasible=False,
+    )
+    assert infeasible_scn.solver_status == "infeasible"
+
+    optimal_scn = Scenario(
+        scenario_id="SCN-3",
+        name="Cost Efficiency",
+        description="Optimal solution.",
+        feasible=True,
+        solver_status="optimal",
+    )
+    assert optimal_scn.solver_status == "optimal"
+
+    unbounded_scn = Scenario(
+        scenario_id="SCN-4",
+        name="Unbounded",
+        description="Missing upper bound.",
+        feasible=False,
+        solver_status="unbounded",
+    )
+    assert unbounded_scn.solver_status == "unbounded"
+
+    error_scn = Scenario(
+        scenario_id="SCN-5",
+        name="Error",
+        description="Solver error.",
+        feasible=False,
+        solver_status="error",
+    )
+    assert error_scn.solver_status == "error"
+
+    with pytest.raises(ValidationError):
+        Scenario(
+            scenario_id="SCN-BAD-1",
+            name="Bad",
+            description="Inconsistent.",
+            feasible=True,
+            solver_status="infeasible",
+        )
+
+    with pytest.raises(ValidationError):
+        Scenario(
+            scenario_id="SCN-BAD-2",
+            name="Bad",
+            description="Inconsistent.",
+            feasible=True,
+            solver_status="unbounded",
+        )
+
+    with pytest.raises(ValidationError):
+        Scenario(
+            scenario_id="SCN-BAD-3",
+            name="Bad",
+            description="Inconsistent.",
+            feasible=False,
+            solver_status="optimal",
+        )

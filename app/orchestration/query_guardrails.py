@@ -583,10 +583,6 @@ def estimate_query_complexity(request: BusinessRequest) -> dict[str, Any]:
         score += 4
         reasons.append(f"Enterprise-wide scope ({len(departments)} departments)")
 
-    if getattr(request, "requires_prediction", False):
-        score += 2
-        reasons.append("Requires predictive forecasting")
-
     if getattr(request, "requires_optimization", False):
         score += 3
         reasons.append("Requires constrained optimization & scenario modeling")
@@ -682,7 +678,6 @@ def evaluate_pre_execution_escalation(request: BusinessRequest) -> dict[str, Any
 def evaluate_post_execution_escalation(
     state: dict[str, Any],
     department_summaries: list[Any],
-    prediction: Any,
     optimization: Any,
     workflow_status: str,
 ) -> dict[str, Any]:
@@ -709,6 +704,9 @@ def evaluate_post_execution_escalation(
         )
 
     if optimization is not None and getattr(optimization, "scenarios", None):
+        if any(getattr(s, "solver_status", None) == "unbounded" for s in optimization.scenarios):
+            level = _bump_escalation(level, "required")
+            reasons.append("Optimization model is unbounded; review business constraints before acting.")
         if all(not getattr(s, "feasible", True) for s in optimization.scenarios):
             level = _bump_escalation(level, "required")
             reasons.append("No feasible optimization scenario satisfies all business constraints.")
