@@ -131,3 +131,46 @@ export async function streamWorkflow(
     handlers.onError(err instanceof Error ? err : new Error(String(err)));
   }
 }
+
+export interface ReoptimizeConstraints {
+  budget?: number;
+  marketing_budget?: number;
+  warehouse_capacity?: number;
+  min_margin_pct?: number;
+  min_revenue?: number;
+  allow_unbounded?: boolean;
+}
+
+export async function reoptimizeWorkflow(params: {
+  requestId: string;
+  objective?: string;
+  agentResults?: Record<string, any>;
+} & ReoptimizeConstraints): Promise<{
+  status: string;
+  optimization: import("./types").OptimizationOutput;
+}> {
+  const { requestId, objective = "", agentResults = {}, ...constraints } = params;
+  const res = await fetch(
+    `/api/workflows/${encodeURIComponent(requestId)}/reoptimize`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ...constraints,
+        objective,
+        agent_results: agentResults,
+      }),
+    }
+  );
+  if (!res.ok) {
+    let detail = `Re-optimization failed (${res.status})`;
+    try {
+      const errBody = await res.json();
+      if (errBody?.detail) detail = errBody.detail;
+    } catch {
+      // keep default
+    }
+    throw new Error(detail);
+  }
+  return res.json();
+}

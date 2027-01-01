@@ -18,8 +18,10 @@ import {
   fetchMermaid,
   fetchWorkflowDetail,
   fetchWorkflows,
+  reoptimizeWorkflow,
   streamWorkflow,
   submitDecision,
+  type ReoptimizeConstraints,
 } from "./api";
 import { AgentExecutionCanvas } from "./components/AgentExecutionCanvas";
 import {
@@ -357,6 +359,17 @@ export default function App() {
     setExistingDecision(res.decision);
     refreshHistory();
     showToast(`Scenario ${scenarioId} marked as ${decision.replace("_", " ")}`);
+  };
+
+  const handleReoptimize = async (constraints: ReoptimizeConstraints) => {
+    const res = await reoptimizeWorkflow({
+      requestId: activeRequestId || "interactive-or",
+      objective: finalData?.overview || query,
+      agentResults: rawAgentResults,
+      ...constraints,
+    });
+    setOptimization(res.optimization);
+    showToast("Re-solved scenarios with Google OR-Tools!");
   };
 
   const tabs: Array<{ id: ActiveTab; label: string; icon: any; badge?: string }> = [
@@ -816,6 +829,7 @@ export default function App() {
                   requestId={activeRequestId || undefined}
                   existingDecision={existingDecision}
                   onDecisionSubmit={handleDecisionSubmit}
+                  onReoptimize={handleReoptimize}
                   onEnablePreview={() => {
                     setPreviewScenarios(true);
                     showToast(

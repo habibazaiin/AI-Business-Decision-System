@@ -1,10 +1,12 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import {
   AlertTriangle,
   Check,
   CheckCircle2,
+  Loader2,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Star,
   X,
@@ -36,6 +38,13 @@ interface ScenarioDeckProps {
     decision: "approved" | "rejected" | "revision_requested",
     notes: string
   ) => Promise<void>;
+  onReoptimize?: (constraints: {
+    budget?: number;
+    marketing_budget?: number;
+    warehouse_capacity?: number;
+    min_margin_pct?: number;
+    min_revenue?: number;
+  }) => Promise<void>;
   onEnablePreview: () => void;
 }
 
@@ -57,11 +66,28 @@ export function ScenarioDeck({
   requestId,
   existingDecision,
   onDecisionSubmit,
+  onReoptimize,
   onEnablePreview,
 }: ScenarioDeckProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [showRevisePanel, setShowRevisePanel] = useState(false);
+  const [reviseTargetId, setReviseTargetId] = useState<string | null>(null);
+  const [reoptimizing, setReoptimizing] = useState(false);
+  const [reoptError, setReoptError] = useState<string | null>(null);
+  const [budgetInput, setBudgetInput] = useState("");
+  const [marketingBudgetInput, setMarketingBudgetInput] = useState("");
+  const [warehouseCapInput, setWarehouseCapInput] = useState("");
+  const [minMarginInput, setMinMarginInput] = useState("");
+  const [minRevenueInput, setMinRevenueInput] = useState("");
+
+  useEffect(() => {
+    const cap = optimization?.evaluation?.budget_cap;
+    const wh = optimization?.evaluation?.warehouse_capacity_m3;
+    setBudgetInput(typeof cap === "number" && Number.isFinite(cap) ? String(Math.round(cap)) : "");
+    setWarehouseCapInput(typeof wh === "number" && Number.isFinite(wh) ? String(Math.round(wh)) : "");
+  }, [optimization?.evaluation?.budget_cap, optimization?.evaluation?.warehouse_capacity_m3]);
 
   const scenarios = optimization?.scenarios || [];
   const activeScenarioId =
@@ -119,7 +145,37 @@ export function ScenarioDeck({
     }
   };
 
+  const parseOptNum = (raw: string): number | undefined => {
+    const cleaned = raw.replace(/,/g, "").trim();
+    if (!cleaned) return undefined;
+    const n = Number(cleaned);
+    return Number.isFinite(n) ? n : undefined;
+  };
+
+  const handleReoptimizeSubmit = async () => {
+    if (!onReoptimize) return;
+    setReoptError(null);
+    setReoptimizing(true);
+    try {
+      await onReoptimize({
+        budget: parseOptNum(budgetInput),
+        marketing_budget: parseOptNum(marketingBudgetInput),
+        warehouse_capacity: parseOptNum(warehouseCapInput),
+        min_margin_pct: parseOptNum(minMarginInput),
+        min_revenue: parseOptNum(minRevenueInput),
+      });
+    } catch (err) {
+      setReoptError(err instanceof Error ? err.message : "Re-optimization failed");
+    } finally {
+      setReoptimizing(false);
+    }
+  };
+
   const isPreview = Boolean(optimization.evaluation?.preview_mode);
+  const solverName =
+    typeof optimization.evaluation?.solver === "string"
+      ? optimization.evaluation.solver
+      : null;
 
   return (
     <div className="space-y-6">
@@ -131,11 +187,15 @@ export function ScenarioDeck({
             <h2 className="text-base font-bold">
               Optimization Scenarios & Executive Approval
             </h2>
-            {isPreview && (
+            {isPreview ? (
               <span className="shrink-0 whitespace-nowrap text-[13.5px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30">
                 Simulated Preview
               </span>
-            )}
+            ) : solverName ? (
+              <span className="shrink-0 whitespace-nowrap text-[13.5px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                {solverName}
+              </span>
+            ) : null}
           </div>
           <p
             className="text-xs mt-1 max-w-2xl"
@@ -146,23 +206,162 @@ export function ScenarioDeck({
           </p>
         </div>
 
-        {existingDecision && (
-          <div className="shrink-0 px-4 py-2.5 rounded-xl bg-emerald-500/12 border border-emerald-500/35 flex items-center gap-2.5">
-            <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-            <div>
-              <div className="text-xs font-bold text-emerald-400 uppercase">
-                {existingDecision.decision.replace("_", " ")}
-              </div>
-              <div
-                className="text-[13.5px] font-mono-num"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                {existingDecision.scenario_id}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {onReoptimize && (
+            <button
+              onClick={() => {
+                setReviseTargetId(activeScenarioId);
+                setShowRevisePanel((v) => !v);
+              }}
+              className="whitespace-nowrap px-3.5 py-2 rounded-xl text-xs font-semibold surface-elevated hover:border-indigo-400/60 inline-flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-400" />
+              Adjust Constraints
+            </button>
+          )}
+          {existingDecision && (
+            <div className="shrink-0 px-4 py-2 rounded-xl bg-emerald-500/12 border border-emerald-500/35 flex items-center gap-2.5">
+              <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+              <div>
+                <div className="text-xs font-bold text-emerald-400 uppercase">
+                  {existingDecision.decision.replace("_", " ")}
+                </div>
+                <div
+                  className="text-[13.5px] font-mono-num"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  {existingDecision.scenario_id}
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
+
+      {/* Inline Constraint Adjustment & Re-Solve Panel */}
+      {showRevisePanel && onReoptimize && (
+        <div className="surface-card rounded-2xl p-5 border border-indigo-500/35 space-y-4 min-w-0 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold flex items-center gap-2">
+                <SlidersHorizontal className="w-4 h-4 text-indigo-400" />
+                Revise Constraints & Re-Solve with Google OR-Tools
+              </h3>
+              <p className="text-xs mt-0.5" style={{ color: "var(--text-muted)" }}>
+                Modify budget, capacity, margin, or revenue constraints to immediately recompute all 3 scenarios — or save a revision note to memory.
+              </p>
+            </div>
+            <button
+              onClick={() => setShowRevisePanel(false)}
+              className="p-1.5 rounded-lg surface-elevated hover:border-indigo-400/50 cursor-pointer"
+              title="Close panel"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <label className="space-y-1 min-w-0">
+              <span className="text-[13px] font-semibold block truncate" style={{ color: "var(--text-secondary)" }}>
+                Total Budget (EGP)
+              </span>
+              <input
+                type="number"
+                value={budgetInput}
+                onChange={(e) => setBudgetInput(e.target.value)}
+                placeholder="e.g. 100000"
+                className="w-full rounded-xl px-3 py-2 text-xs font-mono-num outline-none focus:ring-1 focus:ring-indigo-500 surface-elevated"
+                style={{ color: "var(--text-primary)" }}
+              />
+            </label>
+            <label className="space-y-1 min-w-0">
+              <span className="text-[13px] font-semibold block truncate" style={{ color: "var(--text-secondary)" }}>
+                Marketing Cap (EGP)
+              </span>
+              <input
+                type="number"
+                value={marketingBudgetInput}
+                onChange={(e) => setMarketingBudgetInput(e.target.value)}
+                placeholder="Optional"
+                className="w-full rounded-xl px-3 py-2 text-xs font-mono-num outline-none focus:ring-1 focus:ring-indigo-500 surface-elevated"
+                style={{ color: "var(--text-primary)" }}
+              />
+            </label>
+            <label className="space-y-1 min-w-0">
+              <span className="text-[13px] font-semibold block truncate" style={{ color: "var(--text-secondary)" }}>
+                Warehouse Cap (m3)
+              </span>
+              <input
+                type="number"
+                value={warehouseCapInput}
+                onChange={(e) => setWarehouseCapInput(e.target.value)}
+                placeholder="e.g. 300"
+                className="w-full rounded-xl px-3 py-2 text-xs font-mono-num outline-none focus:ring-1 focus:ring-indigo-500 surface-elevated"
+                style={{ color: "var(--text-primary)" }}
+              />
+            </label>
+            <label className="space-y-1 min-w-0">
+              <span className="text-[13px] font-semibold block truncate" style={{ color: "var(--text-secondary)" }}>
+                Min Margin (%)
+              </span>
+              <input
+                type="number"
+                value={minMarginInput}
+                onChange={(e) => setMinMarginInput(e.target.value)}
+                placeholder="e.g. 20"
+                className="w-full rounded-xl px-3 py-2 text-xs font-mono-num outline-none focus:ring-1 focus:ring-indigo-500 surface-elevated"
+                style={{ color: "var(--text-primary)" }}
+              />
+            </label>
+            <label className="space-y-1 min-w-0">
+              <span className="text-[13px] font-semibold block truncate" style={{ color: "var(--text-secondary)" }}>
+                Min Revenue (EGP)
+              </span>
+              <input
+                type="number"
+                value={minRevenueInput}
+                onChange={(e) => setMinRevenueInput(e.target.value)}
+                placeholder="Optional"
+                className="w-full rounded-xl px-3 py-2 text-xs font-mono-num outline-none focus:ring-1 focus:ring-indigo-500 surface-elevated"
+                style={{ color: "var(--text-primary)" }}
+              />
+            </label>
+          </div>
+
+          {reoptError && (
+            <div className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/25 rounded-lg px-3 py-2">
+              {reoptError}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              disabled={reoptimizing}
+              onClick={handleReoptimizeSubmit}
+              className="whitespace-nowrap px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition"
+            >
+              {reoptimizing ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5" />
+              )}
+              {reoptimizing ? "Solving..." : "Re-Solve with OR-Tools"}
+            </button>
+            <button
+              disabled={submitting || !requestId || !(reviseTargetId || activeScenarioId)}
+              onClick={() => {
+                const target = scenarios.find(
+                  (s) => s.scenario_id === (reviseTargetId || activeScenarioId)
+                );
+                if (target) handleAction(target, "revision_requested");
+              }}
+              className="whitespace-nowrap px-4 py-2 rounded-xl text-xs font-semibold surface-elevated hover:border-amber-400/60 disabled:opacity-40 transition cursor-pointer"
+            >
+              Save Revision Note
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Scenario Cards Grid */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
@@ -325,13 +524,25 @@ export function ScenarioDeck({
                 >
                   Decision Variables
                 </div>
-                {Object.entries(scenario.decisions || {})
-                  .slice(0, 4)
-                  .map(([key, val]) => {
+                {(() => {
+                  const decisionEntries = Object.entries(scenario.decisions || {}).slice(0, 6);
+                  const maxDecisionVal = Math.max(
+                    ...decisionEntries.map(([, v]) => {
+                      const n = Number(v);
+                      return Number.isFinite(n) && n > 0 ? n : 0;
+                    }),
+                    1
+                  );
+                  return decisionEntries.map(([key, val]) => {
                     const num = Number(val);
                     const pct = Number.isFinite(num)
-                      ? Math.min(100, Math.max(6, num))
+                      ? num <= 0
+                        ? 0
+                        : Math.min(100, Math.max(6, (num / maxDecisionVal) * 100))
                       : 50;
+                    const displayVal = Number.isFinite(num)
+                      ? num.toLocaleString(undefined, { maximumFractionDigits: 2 })
+                      : String(val);
                     return (
                       <div key={key}>
                         <div className="flex justify-between gap-2 min-w-0 text-[15px] mb-1">
@@ -343,7 +554,7 @@ export function ScenarioDeck({
                             {prettyKey(key)}
                           </span>
                           <span className="font-mono-num font-semibold shrink-0">
-                            {String(val)}
+                            {displayVal}
                           </span>
                         </div>
                         <div
@@ -366,7 +577,8 @@ export function ScenarioDeck({
                         </div>
                       </div>
                     );
-                  })}
+                  });
+                })()}
               </div>
 
               {/* Constraint Verification Matrix */}
@@ -442,10 +654,15 @@ export function ScenarioDeck({
                   Approve Plan
                 </button>
                 <button
-                  disabled={submitting || !requestId}
+                  disabled={submitting || (!requestId && !onReoptimize)}
                   onClick={(e) => {
                     e.stopPropagation();
-                    handleAction(scenario, "revision_requested");
+                    if (onReoptimize) {
+                      setReviseTargetId(scenario.scenario_id);
+                      setShowRevisePanel(true);
+                    } else {
+                      handleAction(scenario, "revision_requested");
+                    }
                   }}
                   className="whitespace-nowrap px-3 py-2 rounded-xl text-xs font-semibold surface-elevated hover:border-amber-400/50 transition cursor-pointer"
                 >
