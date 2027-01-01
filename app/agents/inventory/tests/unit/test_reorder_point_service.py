@@ -330,6 +330,47 @@ class TestReorderPointService(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.service.monitor_reorder_points(default_lead_time_days=-1)
 
+    def test_fast_moving_preventive_threshold_exact_ieee754_boundary(self):
+        # target = 250, preventive_consumption_threshold = 0.8 -> exact threshold = 50.0
+        # (in naive binary float, 250.0 * (1.0 - 0.8) == 49.99999999999999).
+        # demand = 75/30 = 2.5/day (fast_moving), lead_time = 10, safety_stock = 10 -> calc ROP = 35.0
+        self.repository.get_replenishment_policies.return_value[0]["safety_stock"] = 10
+        self.repository.get_replenishment_policies.return_value[0]["target_stock_level"] = 250
+        self.repository.get_sales_history.return_value = [{
+            "product_id": "P001",
+            "warehouse_id": "WH001",
+            "movement_day": self.as_of_date,
+            "daily_sales_quantity": Decimal("75"),
+        }]
+        self.repository.get_historical_lead_times.return_value = [{
+            "product_id": "P001",
+            "warehouse_id": "WH001",
+            "avg_lead_time_days": 10.0,
+            "po_count": 2,
+        }]
+
+        # Exact boundary: inventory_position == 50 == preventive_reorder_threshold
+        self.repository.get_latest_snapshots.return_value[0]["on_hand_quantity"] = 50
+        self.repository.get_latest_snapshots.return_value[0]["reserved_quantity"] = 0
+        exact_res = self.service.monitor_reorder_points()[0]
+        self.assertEqual(exact_res["preventive_reorder_threshold"], 50.0)
+        self.assertEqual(exact_res["effective_reorder_point"], 50.0)
+        self.assertEqual(exact_res["status"], "preventive_reorder")
+
+        # Below threshold: inventory_position == 49 (> calc ROP 35) -> preventive_reorder
+        self.repository.get_latest_snapshots.return_value[0]["on_hand_quantity"] = 49
+        below_res = self.service.monitor_reorder_points()[0]
+        self.assertEqual(below_res["status"], "preventive_reorder")
+
+        # Immediately above threshold (50.01 and 51) must NOT trigger preventive_reorder
+        self.repository.get_latest_snapshots.return_value[0]["on_hand_quantity"] = 50.01
+        just_above_res = self.service.monitor_reorder_points()[0]
+        self.assertEqual(just_above_res["status"], "near_reorder")
+
+        self.repository.get_latest_snapshots.return_value[0]["on_hand_quantity"] = 51
+        above_res = self.service.monitor_reorder_points()[0]
+        self.assertEqual(above_res["status"], "near_reorder")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,5 +1,10 @@
 
 from datetime import timedelta
+import math
+
+
+_BOUNDARY_REL_TOL = 1e-12
+_BOUNDARY_ABS_TOL = 1e-12
 
 
 class InventoryTurnoverService:
@@ -154,7 +159,8 @@ class InventoryTurnoverService:
                     raw_units_sold / raw_average_inventory
                 )
                 raw_annualized_turnover = (
-                    raw_period_turnover * (365.0 / analysis_period_days)
+                    (raw_units_sold * 365.0)
+                    / (raw_average_inventory * analysis_period_days)
                 )
                 raw_dio = (
                     raw_average_inventory / raw_units_sold
@@ -166,9 +172,25 @@ class InventoryTurnoverService:
                 )
                 days_inventory_outstanding = round(raw_dio, 2)
 
-                if raw_annualized_turnover < low_turnover_threshold:
+                if (
+                    raw_annualized_turnover < low_turnover_threshold
+                    and not math.isclose(
+                        raw_annualized_turnover,
+                        low_turnover_threshold,
+                        rel_tol=_BOUNDARY_REL_TOL,
+                        abs_tol=_BOUNDARY_ABS_TOL,
+                    )
+                ):
                     status = "slow_moving"
-                elif raw_annualized_turnover >= high_turnover_threshold:
+                elif (
+                    raw_annualized_turnover >= high_turnover_threshold
+                    or math.isclose(
+                        raw_annualized_turnover,
+                        high_turnover_threshold,
+                        rel_tol=_BOUNDARY_REL_TOL,
+                        abs_tol=_BOUNDARY_ABS_TOL,
+                    )
+                ):
                     status = "fast_moving"
                 else:
                     status = "healthy"

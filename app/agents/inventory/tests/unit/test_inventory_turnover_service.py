@@ -293,6 +293,50 @@ class TestInventoryTurnoverService(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.service.analyze_turnover(minimum_snapshot_coverage=1.1)
 
+    def test_exact_floating_point_boundaries_4_0_and_12_0_classify_correctly(self):
+        # Avg inventory = 7300 over 30 days -> exact turnover = units_sold * 365 / (7300 * 30)
+        # In naive binary float, (2400/7300)*(365/30) == 3.9999999999999996 and
+        # (7200/7300)*(365/30) == 11.999999999999998.
+        self.repository.get_latest_snapshots.return_value = [
+            {
+                "product_id": pid,
+                "warehouse_id": "WH001",
+                "snapshot_date": self.as_of_date,
+                "on_hand_quantity": 7300,
+                "reserved_quantity": 0,
+            }
+            for pid in ("P_399", "P_400", "P_1199", "P_1200")
+        ]
+        self.repository.get_daily_snapshots.return_value = (
+            self._build_daily_snapshots("P_399", "WH001", self.as_of_date, days=30, on_hand=7300)
+            + self._build_daily_snapshots("P_400", "WH001", self.as_of_date, days=30, on_hand=7300)
+            + self._build_daily_snapshots("P_1199", "WH001", self.as_of_date, days=30, on_hand=7300)
+            + self._build_daily_snapshots("P_1200", "WH001", self.as_of_date, days=30, on_hand=7300)
+        )
+        self.repository.get_sales_history.return_value = [
+            {"product_id": "P_399", "warehouse_id": "WH001", "movement_day": self.as_of_date, "daily_sales_quantity": Decimal("2394")},
+            {"product_id": "P_400", "warehouse_id": "WH001", "movement_day": self.as_of_date, "daily_sales_quantity": Decimal("2400")},
+            {"product_id": "P_1199", "warehouse_id": "WH001", "movement_day": self.as_of_date, "daily_sales_quantity": Decimal("7194")},
+            {"product_id": "P_1200", "warehouse_id": "WH001", "movement_day": self.as_of_date, "daily_sales_quantity": Decimal("7200")},
+        ]
+
+        by_pid = {
+            row["product_id"]: row
+            for row in self.service.analyze_turnover()
+        }
+
+        self.assertEqual(by_pid["P_399"]["annualized_turnover_ratio"], 3.99)
+        self.assertEqual(by_pid["P_399"]["status"], "slow_moving")
+
+        self.assertEqual(by_pid["P_400"]["annualized_turnover_ratio"], 4.0)
+        self.assertEqual(by_pid["P_400"]["status"], "healthy")
+
+        self.assertEqual(by_pid["P_1199"]["annualized_turnover_ratio"], 11.99)
+        self.assertEqual(by_pid["P_1199"]["status"], "healthy")
+
+        self.assertEqual(by_pid["P_1200"]["annualized_turnover_ratio"], 12.0)
+        self.assertEqual(by_pid["P_1200"]["status"], "fast_moving")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,5 +1,21 @@
 
 from datetime import timedelta
+from decimal import Decimal
+import math
+
+
+_BOUNDARY_REL_TOL = 1e-12
+_BOUNDARY_ABS_TOL = 1e-12
+
+
+def _is_at_or_below(value: float, threshold: float) -> bool:
+    """Compare value <= threshold while tolerating tiny IEEE-754 representation error."""
+    return value <= threshold or math.isclose(
+        value,
+        threshold,
+        rel_tol=_BOUNDARY_REL_TOL,
+        abs_tol=_BOUNDARY_ABS_TOL,
+    )
 
 
 class ReorderPointService:
@@ -284,8 +300,12 @@ class ReorderPointService:
                 and target_stock_level is not None
                 and target_stock_level > 0
             ):
-                raw_preventive_threshold = float(target_stock_level) * (
-                    1.0 - preventive_consumption_threshold
+                raw_preventive_threshold = float(
+                    Decimal(str(target_stock_level))
+                    * (
+                        Decimal("1")
+                        - Decimal(str(preventive_consumption_threshold))
+                    )
                 )
                 preventive_reorder_threshold = round(
                     raw_preventive_threshold, 2
@@ -326,7 +346,9 @@ class ReorderPointService:
             elif (
                 demand_classification == "fast_moving"
                 and raw_preventive_threshold is not None
-                and inventory_position <= raw_preventive_threshold
+                and _is_at_or_below(
+                    inventory_position, raw_preventive_threshold
+                )
             ):
                 status = "preventive_reorder"
             elif (

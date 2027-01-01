@@ -1,6 +1,7 @@
 
 import json
 import re
+import time
 import traceback
 
 from app.agents.base_agent import BaseAgent
@@ -12,6 +13,11 @@ from app.contracts.agent_output import (
     Recommendation,
 )
 
+from app.agents.inventory.config.logging import (
+    extract_token_usage,
+    extract_tool_call_details,
+    log_inventory_execution,
+)
 from app.agents.inventory.graph import build_inventory_graph
 
 
@@ -302,28 +308,77 @@ class InventoryAgent(BaseAgent):
             ),
         )
 
+    def _finalize_output(
+        self,
+        output: AgentOutput,
+        *,
+        agent_input: AgentInput,
+        start_time: float,
+        expected_tool: str | None,
+        selected_tool: str | None = None,
+        tool_args: dict | None = None,
+        token_usage: dict[str, int] | None = None,
+    ) -> AgentOutput:
+        """Emit a safe JSONL execution log without ever modifying AgentOutput."""
+        try:
+            duration_ms = (time.perf_counter() - start_time) * 1000.0
+            record_count = (
+                output.metrics.get("record_count")
+                if isinstance(output.metrics, dict)
+                else None
+            )
+            first_error = output.errors[0] if output.errors else None
+            log_inventory_execution(
+                request_id=agent_input.request_id,
+                task_id=agent_input.task_id,
+                agent_name=self.name,
+                task_type=agent_input.task_type,
+                expected_tool=expected_tool,
+                selected_tool=selected_tool,
+                tool_args=tool_args,
+                status=output.status,
+                record_count=record_count,
+                duration_ms=duration_ms,
+                token_usage=token_usage,
+                error_code=first_error.code if first_error else None,
+                error_message=first_error.message if first_error else None,
+            )
+        except Exception:
+            pass
+        return output
+
     def run(self, agent_input: AgentInput) -> AgentOutput:
+
+        start_time = time.perf_counter()
+        selected_tool: str | None = None
+        tool_args: dict | None = None
+        token_usage: dict[str, int] | None = None
 
         # Fix 1: Validate capability before invoking the graph or LLM
         expected_tool = self.CAPABILITY_TO_TOOL.get(
             agent_input.task_type
         )
         if expected_tool is None:
-            return AgentOutput(
-                request_id=agent_input.request_id,
-                task_id=agent_input.task_id,
-                agent_name=self.name,
-                status="failed",
-                summary="Unsupported inventory capability.",
-                errors=[
-                    AgentError(
-                        code="UNSUPPORTED_CAPABILITY",
-                        message=(
-                            f"Unsupported task type: "
-                            f"{agent_input.task_type}"
+            return self._finalize_output(
+                AgentOutput(
+                    request_id=agent_input.request_id,
+                    task_id=agent_input.task_id,
+                    agent_name=self.name,
+                    status="failed",
+                    summary="Unsupported inventory capability.",
+                    errors=[
+                        AgentError(
+                            code="UNSUPPORTED_CAPABILITY",
+                            message=(
+                                f"Unsupported task type: "
+                                f"{agent_input.task_type}"
+                            )
                         )
-                    )
-                ]
+                    ]
+                ),
+                agent_input=agent_input,
+                start_time=start_time,
+                expected_tool=None,
             )
 
         try:
@@ -334,6 +389,8 @@ class InventoryAgent(BaseAgent):
             })
 
             messages = graph_result.get("messages", [])
+            selected_tool, tool_args = extract_tool_call_details(messages)
+            token_usage = extract_token_usage(messages)
 
             # Find executed tool messages
             tool_messages = [
@@ -350,63 +407,88 @@ class InventoryAgent(BaseAgent):
                     else "No response received from the LLM."
                 )
 
-                return AgentOutput(
-                    request_id=agent_input.request_id,
-                    task_id=agent_input.task_id,
-                    agent_name=self.name,
-                    status="partial",
-                    summary=str(final_message),
-                    errors=[
-                        AgentError(
-                            code="CAPABILITY_NOT_EXECUTED",
-                            message=str(final_message)
-                        )
-                    ]
+                return self._finalize_output(
+                    AgentOutput(
+                        request_id=agent_input.request_id,
+                        task_id=agent_input.task_id,
+                        agent_name=self.name,
+                        status="partial",
+                        summary=str(final_message),
+                        errors=[
+                            AgentError(
+                                code="CAPABILITY_NOT_EXECUTED",
+                                message=str(final_message)
+                            )
+                        ]
+                    ),
+                    agent_input=agent_input,
+                    start_time=start_time,
+                    expected_tool=expected_tool,
+                    selected_tool=selected_tool,
+                    tool_args=tool_args,
+                    token_usage=token_usage,
                 )
 
             tool_message = tool_messages[-1]
+            selected_tool = getattr(tool_message, "name", selected_tool)
 
             # Validate that the executed tool is registered
             known_tools = set(self.CAPABILITY_TO_TOOL.values())
 
             if tool_message.name not in known_tools:
-                return AgentOutput(
-                    request_id=agent_input.request_id,
-                    task_id=agent_input.task_id,
-                    agent_name=self.name,
-                    status="failed",
-                    summary="An unexpected inventory tool was executed.",
-                    errors=[
-                        AgentError(
-                            code="UNEXPECTED_TOOL_EXECUTION",
-                            message=(
-                                f"Unknown tool executed: "
-                                f"{tool_message.name}"
+                return self._finalize_output(
+                    AgentOutput(
+                        request_id=agent_input.request_id,
+                        task_id=agent_input.task_id,
+                        agent_name=self.name,
+                        status="failed",
+                        summary="An unexpected inventory tool was executed.",
+                        errors=[
+                            AgentError(
+                                code="UNEXPECTED_TOOL_EXECUTION",
+                                message=(
+                                    f"Unknown tool executed: "
+                                    f"{tool_message.name}"
+                                )
                             )
-                        )
-                    ]
+                        ]
+                    ),
+                    agent_input=agent_input,
+                    start_time=start_time,
+                    expected_tool=expected_tool,
+                    selected_tool=selected_tool,
+                    tool_args=tool_args,
+                    token_usage=token_usage,
                 )
 
             # Validate capability-tool matching
             if tool_message.name != expected_tool:
-                return AgentOutput(
-                    request_id=agent_input.request_id,
-                    task_id=agent_input.task_id,
-                    agent_name=self.name,
-                    status="failed",
-                    summary=(
-                        "The selected tool does not match "
-                        "the assigned task."
-                    ),
-                    errors=[
-                        AgentError(
-                            code="TASK_TOOL_MISMATCH",
-                            message=(
-                                f"Expected {expected_tool}, "
-                                f"but executed {tool_message.name}."
+                return self._finalize_output(
+                    AgentOutput(
+                        request_id=agent_input.request_id,
+                        task_id=agent_input.task_id,
+                        agent_name=self.name,
+                        status="failed",
+                        summary=(
+                            "The selected tool does not match "
+                            "the assigned task."
+                        ),
+                        errors=[
+                            AgentError(
+                                code="TASK_TOOL_MISMATCH",
+                                message=(
+                                    f"Expected {expected_tool}, "
+                                    f"but executed {tool_message.name}."
+                                )
                             )
-                        )
-                    ]
+                        ]
+                    ),
+                    agent_input=agent_input,
+                    start_time=start_time,
+                    expected_tool=expected_tool,
+                    selected_tool=selected_tool,
+                    tool_args=tool_args,
+                    token_usage=token_usage,
                 )
 
             # Fix 2: Handle explicit ToolNode error ToolMessages before JSON parsing
@@ -422,18 +504,26 @@ class InventoryAgent(BaseAgent):
                     if error_code == "INVALID_TOOL_ARGUMENTS"
                     else "Inventory tool execution failed."
                 )
-                return AgentOutput(
-                    request_id=agent_input.request_id,
-                    task_id=agent_input.task_id,
-                    agent_name=self.name,
-                    status="failed",
-                    summary=summary,
-                    errors=[
-                        AgentError(
-                            code=error_code,
-                            message=safe_message,
-                        )
-                    ],
+                return self._finalize_output(
+                    AgentOutput(
+                        request_id=agent_input.request_id,
+                        task_id=agent_input.task_id,
+                        agent_name=self.name,
+                        status="failed",
+                        summary=summary,
+                        errors=[
+                            AgentError(
+                                code=error_code,
+                                message=safe_message,
+                            )
+                        ],
+                    ),
+                    agent_input=agent_input,
+                    start_time=start_time,
+                    expected_tool=expected_tool,
+                    selected_tool=selected_tool,
+                    tool_args=tool_args,
+                    token_usage=token_usage,
                 )
 
             # Parse tool execution result (malformed JSON handled distinctly)
@@ -445,56 +535,80 @@ class InventoryAgent(BaseAgent):
                 try:
                     tool_data = json.loads(content)
                 except json.JSONDecodeError:
-                    return AgentOutput(
+                    return self._finalize_output(
+                        AgentOutput(
+                            request_id=agent_input.request_id,
+                            task_id=agent_input.task_id,
+                            agent_name=self.name,
+                            status="failed",
+                            summary="Inventory tool returned malformed JSON.",
+                            errors=[
+                                AgentError(
+                                    code="INVALID_TOOL_OUTPUT",
+                                    message=(
+                                        f"Tool {tool_message.name} returned "
+                                        f"non-JSON content."
+                                    ),
+                                )
+                            ],
+                        ),
+                        agent_input=agent_input,
+                        start_time=start_time,
+                        expected_tool=expected_tool,
+                        selected_tool=selected_tool,
+                        tool_args=tool_args,
+                        token_usage=token_usage,
+                    )
+            else:
+                return self._finalize_output(
+                    AgentOutput(
                         request_id=agent_input.request_id,
                         task_id=agent_input.task_id,
                         agent_name=self.name,
                         status="failed",
-                        summary="Inventory tool returned malformed JSON.",
+                        summary="Inventory tool returned an invalid payload.",
                         errors=[
                             AgentError(
                                 code="INVALID_TOOL_OUTPUT",
                                 message=(
-                                    f"Tool {tool_message.name} returned "
-                                    f"non-JSON content."
+                                    f"Tool {tool_message.name} returned an "
+                                    f"unsupported payload type."
                                 ),
                             )
                         ],
-                    )
-            else:
-                return AgentOutput(
-                    request_id=agent_input.request_id,
-                    task_id=agent_input.task_id,
-                    agent_name=self.name,
-                    status="failed",
-                    summary="Inventory tool returned an invalid payload.",
-                    errors=[
-                        AgentError(
-                            code="INVALID_TOOL_OUTPUT",
-                            message=(
-                                f"Tool {tool_message.name} returned an "
-                                f"unsupported payload type."
-                            ),
-                        )
-                    ],
+                    ),
+                    agent_input=agent_input,
+                    start_time=start_time,
+                    expected_tool=expected_tool,
+                    selected_tool=selected_tool,
+                    tool_args=tool_args,
+                    token_usage=token_usage,
                 )
 
             if not isinstance(tool_data, dict):
-                return AgentOutput(
-                    request_id=agent_input.request_id,
-                    task_id=agent_input.task_id,
-                    agent_name=self.name,
-                    status="failed",
-                    summary="Inventory tool returned an invalid payload.",
-                    errors=[
-                        AgentError(
-                            code="INVALID_TOOL_OUTPUT",
-                            message=(
-                                f"Tool {tool_message.name} result must be "
-                                f"a JSON object."
-                            ),
-                        )
-                    ],
+                return self._finalize_output(
+                    AgentOutput(
+                        request_id=agent_input.request_id,
+                        task_id=agent_input.task_id,
+                        agent_name=self.name,
+                        status="failed",
+                        summary="Inventory tool returned an invalid payload.",
+                        errors=[
+                            AgentError(
+                                code="INVALID_TOOL_OUTPUT",
+                                message=(
+                                    f"Tool {tool_message.name} result must be "
+                                    f"a JSON object."
+                                ),
+                            )
+                        ],
+                    ),
+                    agent_input=agent_input,
+                    start_time=start_time,
+                    expected_tool=expected_tool,
+                    selected_tool=selected_tool,
+                    tool_args=tool_args,
+                    token_usage=token_usage,
                 )
 
             record_count = tool_data.get("record_count", 0)
@@ -549,18 +663,26 @@ class InventoryAgent(BaseAgent):
                     f"Retrieved {record_count} records."
                 )
 
-                return AgentOutput(
-                    request_id=agent_input.request_id,
-                    task_id=agent_input.task_id,
-                    agent_name=self.name,
-                    status="completed",
-                    summary=summary,
-                    data=structured_data,
-                    findings=findings,
-                    metrics=metrics,
-                    assumptions=list(tool_data.get("assumptions", [])),
-                    risks=list(tool_data.get("risks", [])),
-                    recommendations=recommendations,
+                return self._finalize_output(
+                    AgentOutput(
+                        request_id=agent_input.request_id,
+                        task_id=agent_input.task_id,
+                        agent_name=self.name,
+                        status="completed",
+                        summary=summary,
+                        data=structured_data,
+                        findings=findings,
+                        metrics=metrics,
+                        assumptions=list(tool_data.get("assumptions", [])),
+                        risks=list(tool_data.get("risks", [])),
+                        recommendations=recommendations,
+                    ),
+                    agent_input=agent_input,
+                    start_time=start_time,
+                    expected_tool=expected_tool,
+                    selected_tool=selected_tool,
+                    tool_args=tool_args,
+                    token_usage=token_usage,
                 )
 
             if agent_input.task_type == "warehouse_capacity_analysis":
@@ -595,18 +717,26 @@ class InventoryAgent(BaseAgent):
                     f"Retrieved {record_count} records."
                 )
 
-                return AgentOutput(
-                    request_id=agent_input.request_id,
-                    task_id=agent_input.task_id,
-                    agent_name=self.name,
-                    status="completed",
-                    summary=summary,
-                    data=structured_data,
-                    findings=findings,
-                    metrics=metrics,
-                    assumptions=list(tool_data.get("assumptions", [])),
-                    risks=list(tool_data.get("risks", [])),
-                    recommendations=recommendations,
+                return self._finalize_output(
+                    AgentOutput(
+                        request_id=agent_input.request_id,
+                        task_id=agent_input.task_id,
+                        agent_name=self.name,
+                        status="completed",
+                        summary=summary,
+                        data=structured_data,
+                        findings=findings,
+                        metrics=metrics,
+                        assumptions=list(tool_data.get("assumptions", [])),
+                        risks=list(tool_data.get("risks", [])),
+                        recommendations=recommendations,
+                    ),
+                    agent_input=agent_input,
+                    start_time=start_time,
+                    expected_tool=expected_tool,
+                    selected_tool=selected_tool,
+                    tool_args=tool_args,
+                    token_usage=token_usage,
                 )
 
             if agent_input.task_type == "replenishment_requirement_analysis":
@@ -647,48 +777,72 @@ class InventoryAgent(BaseAgent):
                     f"Retrieved {record_count} records."
                 )
 
-                return AgentOutput(
+                return self._finalize_output(
+                    AgentOutput(
+                        request_id=agent_input.request_id,
+                        task_id=agent_input.task_id,
+                        agent_name=self.name,
+                        status="completed",
+                        summary=summary,
+                        data=structured_data,
+                        findings=findings,
+                        metrics=metrics,
+                        assumptions=list(tool_data.get("assumptions", [])),
+                        risks=list(tool_data.get("risks", [])),
+                        recommendations=recommendations,
+                    ),
+                    agent_input=agent_input,
+                    start_time=start_time,
+                    expected_tool=expected_tool,
+                    selected_tool=selected_tool,
+                    tool_args=tool_args,
+                    token_usage=token_usage,
+                )
+
+            # Return standardized AgentOutput
+            return self._finalize_output(
+                AgentOutput(
                     request_id=agent_input.request_id,
                     task_id=agent_input.task_id,
                     agent_name=self.name,
                     status="completed",
-                    summary=summary,
-                    data=structured_data,
-                    findings=findings,
-                    metrics=metrics,
-                    assumptions=list(tool_data.get("assumptions", [])),
-                    risks=list(tool_data.get("risks", [])),
-                    recommendations=recommendations,
-                )
-
-            # Return standardized AgentOutput
-            return AgentOutput(
-                request_id=agent_input.request_id,
-                task_id=agent_input.task_id,
-                agent_name=self.name,
-                status="completed",
-                summary=(
-                    f"{capability_name} completed successfully. "
-                    f"Retrieved {record_count} records."
+                    summary=(
+                        f"{capability_name} completed successfully. "
+                        f"Retrieved {record_count} records."
+                    ),
+                    data=tool_data,
+                    metrics={
+                        "record_count": record_count
+                    }
                 ),
-                data=tool_data,
-                metrics={
-                    "record_count": record_count
-                }
+                agent_input=agent_input,
+                start_time=start_time,
+                expected_tool=expected_tool,
+                selected_tool=selected_tool,
+                tool_args=tool_args,
+                token_usage=token_usage,
             )
 
         except Exception as exc:
             error_code, summary, message = self._classify_exception(exc)
-            return AgentOutput(
-                request_id=agent_input.request_id,
-                task_id=agent_input.task_id,
-                agent_name=self.name,
-                status="failed",
-                summary=summary,
-                errors=[
-                    AgentError(
-                        code=error_code,
-                        message=message,
-                    )
-                ]
+            return self._finalize_output(
+                AgentOutput(
+                    request_id=agent_input.request_id,
+                    task_id=agent_input.task_id,
+                    agent_name=self.name,
+                    status="failed",
+                    summary=summary,
+                    errors=[
+                        AgentError(
+                            code=error_code,
+                            message=message,
+                        )
+                    ]
+                ),
+                agent_input=agent_input,
+                start_time=start_time,
+                expected_tool=expected_tool,
+                selected_tool=selected_tool,
+                tool_args=tool_args,
+                token_usage=token_usage,
             )
