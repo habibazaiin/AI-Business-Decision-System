@@ -11,7 +11,7 @@ import math
 from datetime import date, timedelta
 from decimal import Decimal
 from statistics import NormalDist
-from typing import Any, Literal, Optional
+from typing import Any, Callable, Literal, Optional, Sequence, Union
 
 import numpy as np
 import pandas as pd
@@ -20,16 +20,21 @@ from sqlalchemy.engine import Engine
 from app.data.schemas.sales_forecast_schema import (
     DemandForecastResult,
     ForecastGranularity,
-    ProductDemandForecast,
-)
+    ProductDemandForecast)
 from app.data.schemas.sales_schema import SalesQueryFilters
 from app.data.sources.sales_loader import (
     load_customer_summary,
     load_daily_product_sales,
     load_order_summary,
     load_product_demand_history,
-    load_product_summary,
-)
+    load_product_summary)
+
+
+ForecastModelType = Literal["current_stat", "ridge_lag_cal", "auto"]
+OrderStatusFilter = Optional[Union[str, Sequence[str]]]
+
+# Compatibility: Olist/Supabase uses 'delivered' while legacy datasets use 'completed'.
+DEFAULT_ORDER_STATUSES: tuple[str, ...] = ("completed", "delivered")
 
 
 class SalesAnalyticsError(Exception):
@@ -64,40 +69,110 @@ def _normalize_numeric_cols(df: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
     return out
 
 
+def _normalize_order_statuses(order_status: OrderStatusFilter) -> list[str]:
+    """Normalize single, comma-separated, or sequence order_status values."""
+    if order_status is None:
+        return list(DEFAULT_ORDER_STATUSES)
+    if isinstance(order_status, str):
+        parts = [p.strip() for p in order_status.split(",") if p.strip()]
+        return parts or list(DEFAULT_ORDER_STATUSES)
+    cleaned = [str(s).strip() for s in order_status if str(s).strip()]
+    return cleaned or list(DEFAULT_ORDER_STATUSES)
+
+
 def _build_filters(
     start_date: Optional[date] = None,
     end_date: Optional[date] = None,
     product_id: Optional[str] = None,
     customer_id: Optional[str] = None,
-    order_status: Optional[str] = "completed",
-) -> SalesQueryFilters:
+    order_status: Optional[str] = "completed") -> SalesQueryFilters:
     return SalesQueryFilters(
         start_date=start_date,
         end_date=end_date,
         product_id=product_id,
         customer_id=customer_id,
-        order_status=order_status,
-    )
+        order_status=order_status)
+
+
+def _load_multi_status(
+    loader_fn: Callable[[SalesQueryFilters, Optional[Engine]], pd.DataFrame],
+    *,
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
+    product_id: Optional[str] = None,
+    customer_id: Optional[str] = None,
+    order_status: OrderStatusFilter = DEFAULT_ORDER_STATUSES,
+    engine: Optional[Engine] = None,
+    group_cols: Optional[list[str]] = None,
+    sum_cols: Optional[list[str]] = None,
+    sort_cols: Optional[list[str]] = None) -> pd.DataFrame:
+    """Query sales_loader across one or more order statuses without modifying sales_loader."""
+    statuses = _normalize_order_statuses(order_status)
+    frames: list[pd.DataFrame] = []
+    template_df: Optional[pd.DataFrame] = None
+
+    for st in statuses:
+        f = _build_filters(
+            start_date=start_date,
+            end_date=end_date,
+            product_id=product_id,
+            customer_id=customer_id,
+            order_status=st)
+        part = loader_fn(f, engine=engine)
+        if template_df is None:
+            template_df = part
+        if not part.empty:
+            frames.append(part)
+
+    if not frames:
+        return template_df if template_df is not None else pd.DataFrame()
+    if len(frames) == 1:
+        return frames[0]
+
+    combined = pd.concat(frames, ignore_index=True)
+    if group_cols and sum_cols:
+        avail_groups = [c for c in group_cols if c in combined.columns]
+        avail_sums = [c for c in sum_cols if c in combined.columns]
+        if avail_groups and avail_sums:
+            combined = _normalize_numeric_cols(combined, avail_sums)
+            combined = combined.groupby(avail_groups, as_index=False, dropna=False)[avail_sums].sum()
+    if sort_cols:
+        avail_sorts = [c for c in sort_cols if c in combined.columns]
+        if avail_sorts:
+            combined = combined.sort_values(avail_sorts).reset_index(drop=True)
+    return combined
 
 
 def analyze_sales_performance(
     start_date: Optional[date] = None,
     end_date: Optional[date] = None,
-    order_status: Optional[str] = "completed",
+    order_status: OrderStatusFilter = DEFAULT_ORDER_STATUSES,
     engine: Optional[Engine] = None,
-    orders_df: Optional[pd.DataFrame] = None,
-) -> dict[str, Any]:
-    filters = _build_filters(
-        start_date=start_date,
-        end_date=end_date,
-        order_status=order_status,
+    orders_df: Optional[pd.DataFrame] = None) -> dict[str, Any]:
+    statuses = _normalize_order_statuses(order_status)
+    filters_dict = {
+        "start_date": start_date.isoformat() if start_date else None,
+        "end_date": end_date.isoformat() if end_date else None,
+        "product_id": None,
+        "customer_id": None,
+        "order_status": statuses if len(statuses) > 1 else statuses[0],
+    }
+    df = (
+        orders_df
+        if orders_df is not None
+        else _load_multi_status(
+            load_order_summary,
+            start_date=start_date,
+            end_date=end_date,
+            order_status=statuses,
+            engine=engine,
+            sort_cols=["order_date"])
     )
-    df = orders_df if orders_df is not None else load_order_summary(filters, engine=engine)
 
     if df.empty:
         return {
             "capability": "sales_performance",
-            "filters": filters.model_dump(mode="json"),
+            "filters": filters_dict,
             "gross_revenue": 0.0,
             "total_discount": 0.0,
             "net_revenue": 0.0,
@@ -120,7 +195,7 @@ def analyze_sales_performance(
 
     return {
         "capability": "sales_performance",
-        "filters": filters.model_dump(mode="json"),
+        "filters": filters_dict,
         "gross_revenue": gross,
         "total_discount": discount,
         "net_revenue": net,
@@ -135,16 +210,22 @@ def analyze_revenue_trends(
     start_date: Optional[date] = None,
     end_date: Optional[date] = None,
     freq: Literal["daily", "monthly"] = "daily",
-    order_status: Optional[str] = "completed",
+    order_status: OrderStatusFilter = DEFAULT_ORDER_STATUSES,
     engine: Optional[Engine] = None,
-    daily_df: Optional[pd.DataFrame] = None,
-) -> dict[str, Any]:
-    filters = _build_filters(
-        start_date=start_date,
-        end_date=end_date,
-        order_status=order_status,
+    daily_df: Optional[pd.DataFrame] = None) -> dict[str, Any]:
+    df = (
+        daily_df
+        if daily_df is not None
+        else _load_multi_status(
+            load_daily_product_sales,
+            start_date=start_date,
+            end_date=end_date,
+            order_status=order_status,
+            engine=engine,
+            group_cols=["sale_date", "product_id", "product_name", "category"],
+            sum_cols=["total_quantity", "gross_revenue", "total_discount", "net_revenue", "order_count"],
+            sort_cols=["sale_date", "product_id"])
     )
-    df = daily_df if daily_df is not None else load_daily_product_sales(filters, engine=engine)
 
     if df.empty:
         return {
@@ -175,8 +256,7 @@ def analyze_revenue_trends(
             total_discount=("total_discount", "sum"),
             net_revenue=("net_revenue", "sum"),
             line_order_mentions=("order_count", "sum"),
-            quantity_sold=("total_quantity", "sum"),
-        )
+            quantity_sold=("total_quantity", "sum"))
         .sort_values("period")
     )
 
@@ -218,16 +298,21 @@ def analyze_revenue_trends(
 def analyze_product_performance(
     start_date: Optional[date] = None,
     end_date: Optional[date] = None,
-    order_status: Optional[str] = "completed",
+    order_status: OrderStatusFilter = DEFAULT_ORDER_STATUSES,
     engine: Optional[Engine] = None,
-    products_df: Optional[pd.DataFrame] = None,
-) -> dict[str, Any]:
-    filters = _build_filters(
-        start_date=start_date,
-        end_date=end_date,
-        order_status=order_status,
+    products_df: Optional[pd.DataFrame] = None) -> dict[str, Any]:
+    df = (
+        products_df
+        if products_df is not None
+        else _load_multi_status(
+            load_product_summary,
+            start_date=start_date,
+            end_date=end_date,
+            order_status=order_status,
+            engine=engine,
+            group_cols=["product_id", "product_name", "category", "selling_price", "is_active"],
+            sum_cols=["total_quantity", "gross_revenue", "total_discount", "net_revenue", "order_count"])
     )
-    df = products_df if products_df is not None else load_product_summary(filters, engine=engine)
 
     if df.empty:
         return {"capability": "product_performance", "products": [], "by_category": []}
@@ -240,9 +325,7 @@ def analyze_product_performance(
             "gross_revenue",
             "total_discount",
             "net_revenue",
-            "order_count",
-        ],
-    )
+            "order_count"])
     products = [
         {
             "product_id": r["product_id"],
@@ -265,8 +348,7 @@ def analyze_product_performance(
             net_revenue=("net_revenue", "sum"),
             gross_revenue=("gross_revenue", "sum"),
             total_quantity=("total_quantity", "sum"),
-            products_count=("product_id", "nunique"),
-        )
+            products_count=("product_id", "nunique"))
         .sort_values("net_revenue", ascending=False)
     )
     by_category = [
@@ -291,17 +373,15 @@ def identify_product_rankings(
     start_date: Optional[date] = None,
     end_date: Optional[date] = None,
     top_n: int = 10,
-    order_status: Optional[str] = "completed",
+    order_status: OrderStatusFilter = DEFAULT_ORDER_STATUSES,
     engine: Optional[Engine] = None,
-    products_df: Optional[pd.DataFrame] = None,
-) -> dict[str, Any]:
+    products_df: Optional[pd.DataFrame] = None) -> dict[str, Any]:
     perf = analyze_product_performance(
         start_date=start_date,
         end_date=end_date,
         order_status=order_status,
         engine=engine,
-        products_df=products_df,
-    )
+        products_df=products_df)
     products = perf["products"]
 
     best_by_qty = sorted(products, key=lambda x: x["total_quantity"], reverse=True)[:top_n]
@@ -333,25 +413,22 @@ def analyze_sales_growth(
     current_end: Optional[date],
     previous_start: Optional[date],
     previous_end: Optional[date],
-    order_status: Optional[str] = "completed",
+    order_status: OrderStatusFilter = DEFAULT_ORDER_STATUSES,
     engine: Optional[Engine] = None,
     current_orders_df: Optional[pd.DataFrame] = None,
-    previous_orders_df: Optional[pd.DataFrame] = None,
-) -> dict[str, Any]:
+    previous_orders_df: Optional[pd.DataFrame] = None) -> dict[str, Any]:
     curr = analyze_sales_performance(
         start_date=current_start,
         end_date=current_end,
         order_status=order_status,
         engine=engine,
-        orders_df=current_orders_df,
-    )
+        orders_df=current_orders_df)
     prev = analyze_sales_performance(
         start_date=previous_start,
         end_date=previous_end,
         order_status=order_status,
         engine=engine,
-        orders_df=previous_orders_df,
-    )
+        orders_df=previous_orders_df)
 
     return {
         "capability": "sales_growth",
@@ -376,16 +453,21 @@ def analyze_customer_purchases(
     start_date: Optional[date] = None,
     end_date: Optional[date] = None,
     top_n: int = 10,
-    order_status: Optional[str] = "completed",
+    order_status: OrderStatusFilter = DEFAULT_ORDER_STATUSES,
     engine: Optional[Engine] = None,
-    customers_df: Optional[pd.DataFrame] = None,
-) -> dict[str, Any]:
-    filters = _build_filters(
-        start_date=start_date,
-        end_date=end_date,
-        order_status=order_status,
+    customers_df: Optional[pd.DataFrame] = None) -> dict[str, Any]:
+    df = (
+        customers_df
+        if customers_df is not None
+        else _load_multi_status(
+            load_customer_summary,
+            start_date=start_date,
+            end_date=end_date,
+            order_status=order_status,
+            engine=engine,
+            group_cols=["customer_id", "region", "customer_segment"],
+            sum_cols=["order_count", "total_quantity", "gross_revenue", "total_discount", "net_revenue"])
     )
-    df = customers_df if customers_df is not None else load_customer_summary(filters, engine=engine)
 
     if df.empty:
         return {
@@ -398,8 +480,7 @@ def analyze_customer_purchases(
 
     df = _normalize_numeric_cols(
         df,
-        ["order_count", "total_quantity", "gross_revenue", "total_discount", "net_revenue"],
-    )
+        ["order_count", "total_quantity", "gross_revenue", "total_discount", "net_revenue"])
     df_sorted = df.sort_values("net_revenue", ascending=False)
 
     top_customers = [
@@ -429,8 +510,7 @@ def analyze_customer_purchases(
             orders_count=("order_count", "sum"),
             total_quantity=("total_quantity", "sum"),
             gross_revenue=("gross_revenue", "sum"),
-            net_revenue=("net_revenue", "sum"),
-        )
+            net_revenue=("net_revenue", "sum"))
         .sort_values("net_revenue", ascending=False)
     )
     segments = [
@@ -457,16 +537,22 @@ def analyze_customer_purchases(
 def analyze_seasonality(
     start_date: Optional[date] = None,
     end_date: Optional[date] = None,
-    order_status: Optional[str] = "completed",
+    order_status: OrderStatusFilter = DEFAULT_ORDER_STATUSES,
     engine: Optional[Engine] = None,
-    daily_df: Optional[pd.DataFrame] = None,
-) -> dict[str, Any]:
-    filters = _build_filters(
-        start_date=start_date,
-        end_date=end_date,
-        order_status=order_status,
+    daily_df: Optional[pd.DataFrame] = None) -> dict[str, Any]:
+    df = (
+        daily_df
+        if daily_df is not None
+        else _load_multi_status(
+            load_daily_product_sales,
+            start_date=start_date,
+            end_date=end_date,
+            order_status=order_status,
+            engine=engine,
+            group_cols=["sale_date", "product_id", "product_name", "category"],
+            sum_cols=["total_quantity", "gross_revenue", "total_discount", "net_revenue", "order_count"],
+            sort_cols=["sale_date", "product_id"])
     )
-    df = daily_df if daily_df is not None else load_daily_product_sales(filters, engine=engine)
 
     if df.empty:
         return {
@@ -492,8 +578,7 @@ def analyze_seasonality(
         "Thursday",
         "Friday",
         "Saturday",
-        "Sunday",
-    ]
+        "Sunday"]
     df["day_of_week"] = df["sale_date"].dt.day_name()
     dow_df = df.groupby("day_of_week", as_index=False).agg(
         net_revenue=("net_revenue", "sum"), total_quantity=("total_quantity", "sum")
@@ -541,8 +626,7 @@ def analyze_seasonality(
 def _next_forecast_period_and_horizon(
     hist_end: date,
     granularity: ForecastGranularity,
-    explicit_period: Optional[str] = None,
-) -> tuple[str, date, int]:
+    explicit_period: Optional[str] = None) -> tuple[str, date, int]:
     """Derive target forecast_period label, start date, and horizon length in days."""
     next_day = hist_end + timedelta(days=1)
 
@@ -573,19 +657,54 @@ def _next_forecast_period_and_horizon(
     return f"{target_year:04d}-{target_month:02d}", date(target_year, target_month, 1), horizon_days
 
 
+def _fit_simple_mean_fallback(
+    daily_series: pd.Series,
+    horizon_days: int,
+    z_score: float,
+    confidence_level: float) -> tuple[float, float, float, float]:
+    """Statistical fallback using non-negative historical mean and residual std."""
+    n = len(daily_series)
+    y = np.maximum(0.0, daily_series.to_numpy(dtype=float))
+    mu = float(y.mean()) if n > 0 else 0.0
+    if not math.isfinite(mu):
+        mu = 0.0
+
+    residuals = y - mu
+    sigma_res = math.sqrt(float(np.sum(residuals ** 2)) / max(1, n - 1)) if n > 1 else 0.0
+    if not math.isfinite(sigma_res):
+        sigma_res = 0.0
+
+    predicted = round(max(0.0, mu * horizon_days), 2)
+    sigma_h = sigma_res * math.sqrt(horizon_days * (1.0 + (horizon_days / max(1, n))))
+    margin = z_score * sigma_h
+
+    lower = round(max(0.0, predicted - margin), 2)
+    upper = round(max(predicted, predicted + margin), 2)
+
+    n_factor = min(1.0, n / 30.0)
+    precision_factor = 1.0 / (1.0 + (sigma_h / max(predicted, 1.0)))
+    confidence = round(
+        max(0.05, min(0.99, confidence_level * (0.35 * n_factor + 0.65 * precision_factor))),
+        4)
+    return predicted, lower, upper, confidence
+
+
 def _fit_seasonality_aware_daily_forecast(
     daily_series: pd.Series,
     forecast_start: date,
     horizon_days: int,
     z_score: float,
-    confidence_level: float,
-) -> tuple[float, float, float, float]:
-    """Fit trend-damped + day-of-week model and compute residual-based prediction interval.
+    confidence_level: float) -> tuple[float, float, float, float]:
+    """Fit Current_Stat (t-damped linear trend + day-of-week + residual PI).
 
+    Falls back to simple mean when series length < 7.
     Returns (predicted_demand, lower_bound, upper_bound, forecast_confidence).
     """
     n = len(daily_series)
-    y = daily_series.to_numpy(dtype=float)
+    if n < 7:
+        return _fit_simple_mean_fallback(daily_series, horizon_days, z_score, confidence_level)
+
+    y = np.maximum(0.0, daily_series.to_numpy(dtype=float))
     t = np.arange(n, dtype=float)
 
     # OLS linear trend with t-stat shrinkage to avoid noisy slope over-extrapolation
@@ -637,12 +756,17 @@ def _fit_seasonality_aware_daily_forecast(
         damped_step = n + step * 0.85
         base = eff_intercept + eff_slope * damped_step
         seas = dow_offsets.get(future_date.weekday(), 0.0)
-        future_preds.append(max(0.0, base + seas))
+        val = max(0.0, base + seas)
+        if not math.isfinite(val):
+            return _fit_simple_mean_fallback(daily_series, horizon_days, z_score, confidence_level)
+        future_preds.append(val)
 
-    predicted = round(float(sum(future_preds)), 2)
+    predicted = round(max(0.0, float(sum(future_preds))), 2)
     sigma_h = sigma_res * math.sqrt(horizon_days * (1.0 + (horizon_days / max(1, n))))
-    margin = z_score * sigma_h
+    if not (math.isfinite(predicted) and math.isfinite(sigma_h)):
+        return _fit_simple_mean_fallback(daily_series, horizon_days, z_score, confidence_level)
 
+    margin = z_score * sigma_h
     lower = round(max(0.0, predicted - margin), 2)
     upper = round(max(predicted, predicted + margin), 2)
 
@@ -650,16 +774,109 @@ def _fit_seasonality_aware_daily_forecast(
     precision_factor = 1.0 / (1.0 + (sigma_h / max(predicted, 1.0)))
     confidence = round(
         max(0.05, min(0.99, confidence_level * (0.35 * n_factor + 0.65 * precision_factor))),
-        4,
-    )
+        4)
     return predicted, lower, upper, confidence
+
+
+def _fit_ridge_lag_calendar_forecast(
+    daily_series: pd.Series,
+    forecast_start: date,
+    horizon_days: int,
+    z_score: float,
+    confidence_level: float,
+    lam: float = 10.0) -> tuple[float, float, float, float, str, Optional[str]]:
+    """Optional lightweight Ridge_LagCal path for long/dense series with mandatory statistical fallback.
+
+    Returns (predicted, lower, upper, confidence, executed_model, fallback_reason).
+    """
+    n = len(daily_series)
+    y = np.maximum(0.0, daily_series.to_numpy(dtype=float))
+    nonzero_days = int(np.sum(y > 0))
+    total_qty = float(np.sum(y))
+
+    fallback_reason: Optional[str] = None
+    if n < 60:
+        fallback_reason = f"series_too_short_for_ridge (n={n} < 60)"
+    elif nonzero_days < 10 or (nonzero_days / max(1, n)) < 0.20 or total_qty < 15.0:
+        fallback_reason = (
+            f"sparse_or_intermittent_series_for_ridge "
+            f"(nonzero_days={nonzero_days}/{n}, total_qty={round(total_qty, 2)})"
+        )
+    elif float(np.std(y)) <= 1e-9:
+        fallback_reason = "zero_variance_series_for_ridge"
+
+    if fallback_reason is not None:
+        pred, lb, ub, conf = _fit_seasonality_aware_daily_forecast(
+            daily_series, forecast_start, horizon_days, z_score, confidence_level
+        )
+        executed = "simple_mean_fallback" if n < 7 else "current_stat_fallback"
+        return pred, lb, ub, conf, executed, fallback_reason
+
+    try:
+        dows = pd.to_datetime(daily_series.index).day_of_week.to_numpy()
+        X_rows, Y_rows = [], []
+        for t in range(7, n):
+            dow_vec = [1.0 if dows[t] == d else 0.0 for d in range(6)]
+            roll7 = float(y[t - 7 : t].mean())
+            X_rows.append([1.0, t / max(1.0, n), y[t - 1], y[t - 7], roll7] + dow_vec)
+            Y_rows.append(y[t])
+
+        X = np.array(X_rows, dtype=float)
+        Y = np.array(Y_rows, dtype=float)
+        reg = lam * np.eye(X.shape[1])
+        reg[0, 0] = 0.0
+        w = np.linalg.solve(X.T @ X + reg, X.T @ Y)
+        if not np.all(np.isfinite(w)):
+            raise ValueError("Non-finite Ridge weights")
+
+        fitted = np.maximum(0.0, X @ w)
+        residuals = Y - fitted
+        sigma_res = math.sqrt(float(np.sum(residuals ** 2)) / max(1, len(Y) - X.shape[1]))
+
+        hist = list(y)
+        preds = []
+        max_reasonable_daily = max(10.0, float(y.max()) * 3.0)
+        for step in range(horizon_days):
+            fd = forecast_start + timedelta(days=step)
+            dow_vec = [1.0 if fd.weekday() == d else 0.0 for d in range(6)]
+            roll7 = float(np.mean(hist[-7:]))
+            feat = np.array(
+                [1.0, (n + step) / max(1.0, n), hist[-1], hist[-7], roll7] + dow_vec,
+                dtype=float)
+            yh = float(feat @ w)
+            if not math.isfinite(yh) or yh > max_reasonable_daily:
+                raise ValueError("Ridge rollout exceeded numerical stability guardrail")
+            yh = max(0.0, yh)
+            preds.append(yh)
+            hist.append(yh)
+
+        predicted = round(max(0.0, float(sum(preds))), 2)
+        sigma_h = sigma_res * math.sqrt(horizon_days * (1.0 + (horizon_days / max(1, n))))
+        if not (math.isfinite(predicted) and math.isfinite(sigma_h)):
+            raise ValueError("Non-finite Ridge prediction interval")
+
+        margin = z_score * sigma_h
+        lower = round(max(0.0, predicted - margin), 2)
+        upper = round(max(predicted, predicted + margin), 2)
+
+        n_factor = min(1.0, n / 60.0)
+        precision_factor = 1.0 / (1.0 + (sigma_h / max(predicted, 1.0)))
+        confidence = round(
+            max(0.05, min(0.99, confidence_level * (0.35 * n_factor + 0.65 * precision_factor))),
+            4)
+        return predicted, lower, upper, confidence, "ridge_lag_cal", None
+    except Exception as exc:
+        pred, lb, ub, conf = _fit_seasonality_aware_daily_forecast(
+            daily_series, forecast_start, horizon_days, z_score, confidence_level
+        )
+        executed = "simple_mean_fallback" if n < 7 else "current_stat_fallback"
+        return pred, lb, ub, conf, executed, f"ridge_numerical_fallback: {exc}"
 
 
 def _fit_periodic_forecast(
     period_series: pd.Series,
     z_score: float,
-    confidence_level: float,
-) -> tuple[float, float, float, float]:
+    confidence_level: float) -> tuple[float, float, float, float]:
     """Fallback forecaster when input DataFrame is pre-aggregated at periodic (e.g. monthly) grain."""
     n = len(period_series)
     y = period_series.to_numpy(dtype=float)
@@ -685,16 +902,14 @@ def _fit_periodic_forecast(
     precision_factor = 1.0 / (1.0 + (sigma_1 / max(predicted, 1.0)))
     confidence = round(
         max(0.05, min(0.99, confidence_level * (0.35 * n_factor + 0.65 * precision_factor))),
-        4,
-    )
+        4)
     return predicted, lower, upper, confidence
 
 
 def _allocate_group_demand(
     prod_df: pd.DataFrame,
     group_col: str,
-    predicted_demand: float,
-) -> Optional[dict[str, float]]:
+    predicted_demand: float) -> Optional[dict[str, float]]:
     """Proportionally allocate predicted_demand across non-null group values."""
     if group_col not in prod_df.columns:
         return None
@@ -715,45 +930,110 @@ def _allocate_group_demand(
     }
 
 
+def _resolve_granularity_from_horizon(
+    forecast_granularity: Optional[ForecastGranularity],
+    horizon_days: Optional[int]) -> tuple[ForecastGranularity, Optional[str]]:
+    """Map explicit horizon_days to daily/weekly/monthly granularity when needed."""
+    horizon_note: Optional[str] = None
+    if horizon_days is not None:
+        h = int(horizon_days)
+        if h < 1:
+            raise ValueError("horizon_days must be greater than or equal to 1.")
+        if forecast_granularity is None:
+            if h <= 3:
+                resolved: ForecastGranularity = "daily"
+            elif h <= 14:
+                resolved = "weekly"
+            else:
+                resolved = "monthly"
+            horizon_note = (
+                f"Mapped horizon_days={h} to forecast_granularity='{resolved}' "
+                "(ProductDemandForecast outputs single-period aggregated forecasts for "
+                "daily=1d, weekly=7d, monthly=calendar-month grain)."
+            )
+            return resolved, horizon_note
+        horizon_note = (
+            f"Explicit forecast_granularity='{forecast_granularity}' applied alongside "
+            f"horizon_days={h} (horizon_days did not override explicit granularity)."
+        )
+        return forecast_granularity, horizon_note
+
+    resolved = forecast_granularity or "monthly"
+    return resolved, None
+
+
 def analyze_demand_forecast(
     start_date: Optional[date] = None,
     end_date: Optional[date] = None,
-    forecast_granularity: ForecastGranularity = "monthly",
+    forecast_granularity: Optional[ForecastGranularity] = None,
     forecast_period: Optional[str] = None,
     product_id: Optional[str] = None,
-    order_status: Optional[str] = "completed",
+    category: Optional[str] = None,
+    order_status: OrderStatusFilter = DEFAULT_ORDER_STATUSES,
     min_history_days: int = 7,
     confidence_level: float = 0.95,
+    model_type: ForecastModelType = "current_stat",
+    horizon_days: Optional[int] = None,
     engine: Optional[Engine] = None,
-    daily_df: Optional[pd.DataFrame] = None,
-) -> dict[str, Any]:
+    daily_df: Optional[pd.DataFrame] = None) -> dict[str, Any]:
     """Produce structured per-product demand forecasts and statistical intervals for OR."""
-    if forecast_granularity not in {"daily", "weekly", "monthly"}:
+    resolved_granularity, horizon_note = _resolve_granularity_from_horizon(
+        forecast_granularity, horizon_days
+    )
+    if resolved_granularity not in {"daily", "weekly", "monthly"}:
         raise ValueError(
-            f"Unsupported forecast_granularity '{forecast_granularity}'. "
+            f"Unsupported forecast_granularity '{resolved_granularity}'. "
             "Expected one of: 'daily', 'weekly', 'monthly'."
+        )
+    if model_type not in {"current_stat", "ridge_lag_cal", "auto"}:
+        raise ValueError(
+            f"Unsupported model_type '{model_type}'. "
+            "Expected one of: 'current_stat', 'ridge_lag_cal', 'auto'."
         )
     if not (0.0 < confidence_level < 1.0):
         raise ValueError("confidence_level must be strictly between 0 and 1.")
 
-    filters = _build_filters(
-        start_date=start_date,
-        end_date=end_date,
-        product_id=product_id,
-        order_status=order_status,
+    statuses = _normalize_order_statuses(order_status)
+    df = (
+        daily_df.copy()
+        if daily_df is not None
+        else _load_multi_status(
+            load_product_demand_history,
+            start_date=start_date,
+            end_date=end_date,
+            product_id=product_id,
+            order_status=statuses,
+            engine=engine,
+            group_cols=[
+                "sale_date",
+                "product_id",
+                "product_name",
+                "category",
+                "selling_price",
+                "is_active",
+                "region"],
+            sum_cols=[
+                "total_quantity",
+                "gross_revenue",
+                "total_discount",
+                "net_revenue",
+                "order_count"],
+            sort_cols=["sale_date", "product_id", "region"])
     )
-    df = daily_df.copy() if daily_df is not None else load_product_demand_history(filters, engine=engine)
+
+    if category is not None and not df.empty and "category" in df.columns:
+        target_cat = category.strip().lower()
+        df = df[df["category"].astype(str).str.strip().str.lower() == target_cat].copy()
 
     if df.empty:
         raise InsufficientHistoricalDataError(
-            "Insufficient historical sales data: no records found for the requested period."
+            "Insufficient historical sales data: no records found for the requested filters."
         )
 
     df["sale_date"] = pd.to_datetime(df["sale_date"]).dt.date
     df = _normalize_numeric_cols(
         df,
-        ["total_quantity", "gross_revenue", "total_discount", "net_revenue", "selling_price", "unit_price"],
-    )
+        ["total_quantity", "gross_revenue", "total_discount", "net_revenue", "selling_price", "unit_price"])
 
     unique_dates = sorted(df["sale_date"].unique())
     hist_start = start_date or unique_dates[0]
@@ -784,17 +1064,18 @@ def analyze_demand_forecast(
         and df[warehouse_col].dropna().astype(str).str.strip().ne("").any()
     )
 
-    target_period, forecast_start, horizon_days = _next_forecast_period_and_horizon(
+    target_period, forecast_start, resolved_horizon_days = _next_forecast_period_and_horizon(
         hist_end=hist_end,
-        granularity=forecast_granularity,
-        explicit_period=forecast_period,
-    )
+        granularity=resolved_granularity,
+        explicit_period=forecast_period)
     z_score = float(NormalDist().inv_cdf((1.0 + confidence_level) / 2.0))
     date_index = pd.date_range(start=hist_start, end=hist_end, freq="D")
 
     forecasts: list[ProductDemandForecast] = []
+    executed_models: set[str] = set()
+    fallback_reasons: list[str] = []
+
     for pid, prod_df in df.groupby("product_id", sort=True):
-        # Skip explicitly inactive products if column is provided and total_quantity is 0
         total_qty = float(prod_df["total_quantity"].sum())
         if product_id is not None and len(prod_df["sale_date"].unique()) < 2:
             raise InsufficientHistoricalDataError(
@@ -814,19 +1095,42 @@ def analyze_demand_forecast(
             pred, lower, upper, conf = _fit_periodic_forecast(
                 period_series=period_series,
                 z_score=z_score,
-                confidence_level=confidence_level,
-            )
+                confidence_level=confidence_level)
+            executed_models.add("periodic_ols_residual_interval")
         else:
             daily_grouped = prod_df.groupby("sale_date")["total_quantity"].sum()
             daily_grouped.index = pd.to_datetime(daily_grouped.index)
             daily_series = daily_grouped.reindex(date_index, fill_value=0.0)
-            pred, lower, upper, conf = _fit_seasonality_aware_daily_forecast(
-                daily_series=daily_series,
-                forecast_start=forecast_start,
-                horizon_days=horizon_days,
-                z_score=z_score,
-                confidence_level=confidence_level,
-            )
+
+            if model_type in {"ridge_lag_cal", "auto"}:
+                pred, lower, upper, conf, exec_model, fb_reason = _fit_ridge_lag_calendar_forecast(
+                    daily_series=daily_series,
+                    forecast_start=forecast_start,
+                    horizon_days=resolved_horizon_days,
+                    z_score=z_score,
+                    confidence_level=confidence_level)
+                executed_models.add(exec_model)
+                if fb_reason:
+                    fallback_reasons.append(f"{pid}: {fb_reason}")
+            else:
+                if len(daily_series) < 7:
+                    pred, lower, upper, conf = _fit_simple_mean_fallback(
+                        daily_series=daily_series,
+                        horizon_days=resolved_horizon_days,
+                        z_score=z_score,
+                        confidence_level=confidence_level)
+                    executed_models.add("simple_mean_fallback")
+                    fallback_reasons.append(
+                        f"{pid}: very_short_series_simple_mean_fallback (n={len(daily_series)} < 7)"
+                    )
+                else:
+                    pred, lower, upper, conf = _fit_seasonality_aware_daily_forecast(
+                        daily_series=daily_series,
+                        forecast_start=forecast_start,
+                        horizon_days=resolved_horizon_days,
+                        z_score=z_score,
+                        confidence_level=confidence_level)
+                    executed_models.add("current_stat")
 
         # Expected selling price: realized net unit price if available, else unit_price / catalog selling_price
         if total_qty > 0 and "net_revenue" in prod_df.columns and float(prod_df["net_revenue"].sum()) > 0:
@@ -834,8 +1138,7 @@ def analyze_demand_forecast(
         elif total_qty > 0 and "unit_price" in prod_df.columns:
             exp_price = round(
                 float((prod_df["unit_price"] * prod_df["total_quantity"]).sum()) / total_qty,
-                2,
-            )
+                2)
         elif "selling_price" in prod_df.columns:
             exp_price = round(float(prod_df["selling_price"].iloc[0]), 2)
         else:
@@ -862,15 +1165,14 @@ def analyze_demand_forecast(
                     else None
                 ),
                 forecast_period=target_period,
-                forecast_granularity=forecast_granularity,
+                forecast_granularity=resolved_granularity,
                 predicted_demand=pred,
                 forecast_lower_bound=lower,
                 forecast_upper_bound=upper,
                 forecast_confidence=conf,
                 expected_selling_price=exp_price,
                 demand_by_region=demand_by_region,
-                demand_by_warehouse=demand_by_warehouse,
-            )
+                demand_by_warehouse=demand_by_warehouse)
         )
 
     if not forecasts:
@@ -887,30 +1189,43 @@ def analyze_demand_forecast(
             "(sales.orders / sales.order_items) do not contain an explicit warehouse column."
         )
 
+    if is_periodic_input:
+        model_method = "periodic_ols_residual_interval"
+    elif executed_models == {"ridge_lag_cal"}:
+        model_method = "ridge_lag_calendar"
+    elif "ridge_lag_cal" in executed_models:
+        model_method = "ridge_lag_calendar_with_statistical_fallback"
+    elif "current_stat_fallback" in executed_models:
+        model_method = "statistical_fallback_current_stat"
+    elif executed_models == {"simple_mean_fallback"}:
+        model_method = "statistical_fallback_simple_mean"
+    else:
+        model_method = "seasonality_aware_damped_trend_residual_interval"
+
     assumptions = [
-        f"Forecasts use { 'periodic trend regression' if is_periodic_input else 't-damped linear trend + day-of-week seasonality regression' } on historical {order_status or 'all'} orders.",
+        f"Requested model_type='{model_type}'; executed model(s): {', '.join(sorted(executed_models))} on historical orders with order_status IN ({', '.join(statuses)}).",
         f"Prediction intervals use residual standard deviation sigma_res * sqrt(H * (1 + H / n)) at {int(confidence_level * 100)}% nominal level (z={round(z_score, 3)}).",
         "forecast_confidence combines sample adequacy and inverse relative interval width in [0.05, 0.99].",
         "expected_selling_price uses realized historical net unit price (net_revenue / total_quantity), falling back to catalog selling_price.",
-        "demand_by_region allocates each product's predicted_demand using historical regional quantity shares.",
-    ]
+        "demand_by_region allocates each product's predicted_demand using historical regional quantity shares."]
+    if horizon_note:
+        assumptions.append(horizon_note)
+    if fallback_reasons:
+        sample_reasons = "; ".join(fallback_reasons[:5])
+        suffix = f" (+{len(fallback_reasons) - 5} more)" if len(fallback_reasons) > 5 else ""
+        assumptions.append(f"Statistical fallback applied: {sample_reasons}{suffix}")
 
     result = DemandForecastResult(
         forecast_period=target_period,
-        forecast_granularity=forecast_granularity,
+        forecast_granularity=resolved_granularity,
         history_window={
             "start_date": hist_start.isoformat(),
             "end_date": hist_end.isoformat(),
         },
         interval_confidence_level=confidence_level,
-        model_method=(
-            "periodic_ols_residual_interval"
-            if is_periodic_input
-            else "seasonality_aware_damped_trend_residual_interval"
-        ),
+        model_method=model_method,
         warehouse_data_available=warehouse_data_available,
         data_gaps=data_gaps,
         assumptions=assumptions,
-        forecasts=forecasts,
-    )
+        forecasts=forecasts)
     return result.model_dump()

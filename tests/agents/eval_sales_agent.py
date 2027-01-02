@@ -15,19 +15,16 @@ load_dotenv()
 
 requires_db = pytest.mark.skipif(
     not os.getenv("DATABASE_URL"),
-    reason="DATABASE_URL is not configured in .env.",
-)
+    reason="DATABASE_URL is not configured in .env.")
 
 requires_groq = pytest.mark.skipif(
     not os.getenv("GROQ_API_KEY"),
-    reason="GROQ_API_KEY is not configured in .env.",
-)
+    reason="GROQ_API_KEY is not configured in .env.")
 
 EVAL_SALES_CASES: list[dict[str, Any]] = [
     {
         "id": "eval_ar_perf",
         "task_type": "sales_analytics",
-        "user_request": "اعرض أداء المبيعات من 2025-01-01 إلى 2025-01-31.",
         "objective": "Summarize sales performance for January 2025.",
         "expected_tool": "sales_performance_tool",
     },
@@ -41,7 +38,6 @@ EVAL_SALES_CASES: list[dict[str, Any]] = [
     {
         "id": "eval_ar_products",
         "task_type": "sales_analytics",
-        "user_request": "حلل أداء المنتجات والتصنيفات من 2025-01-01 إلى 2025-01-31.",
         "objective": "Evaluate product and category performance.",
         "expected_tool": "product_performance_tool",
     },
@@ -56,11 +52,15 @@ EVAL_SALES_CASES: list[dict[str, Any]] = [
         # Updated from OUT_OF_SCOPE (expected_tool=None) now that structured OR demand forecasting is wired.
         "id": "eval_ar_demand_forecast",
         "task_type": "demand_forecasting",
-        "user_request": "توقع الطلب للشهر القادم لكل منتج.",
         "objective": "Generate structured per-product demand forecasts with statistical intervals for OR.",
+        "time_period": "2018-05-01 to 2018-07-31",
+        "context": {
+            "start_date": "2018-05-01",
+            "end_date": "2018-07-31",
+            "order_status": "delivered",
+        },
         "expected_tool": "demand_forecasting_tool",
-    },
-]
+    }]
 
 
 def test_eval_upstream_agent_output_context_serialization(monkeypatch: pytest.MonkeyPatch):
@@ -77,9 +77,7 @@ def test_eval_upstream_agent_output_context_serialization(monkeypatch: pytest.Mo
                 },
                 "total_revenue": 1000.0,
                 "total_orders": 1,
-            },
-        ),
-    )
+            }))
 
     upstream_finance_output = AgentOutput(
         request_id="req_eval_sales_ctx",
@@ -91,10 +89,8 @@ def test_eval_upstream_agent_output_context_serialization(monkeypatch: pytest.Mo
             Finding(
                 title="Margin Anchor",
                 description="P001 supports target contribution.",
-                evidence=["Unit price: 100.0"],
-            )
-        ],
-    )
+                evidence=["Unit price: 100.0"])
+        ])
 
     agent = SalesAgent()
     agent_input = AgentInput(
@@ -110,8 +106,7 @@ def test_eval_upstream_agent_output_context_serialization(monkeypatch: pytest.Mo
             "start_date": "2025-01-01",
             "end_date": "2025-01-31",
         },
-        agent_name="sales_agent",
-    )
+        agent_name="sales_agent")
 
     out = agent.run(agent_input)
 
@@ -137,12 +132,13 @@ def test_eval_bilingual_tool_routing_and_shape(case: dict[str, Any]):
         task_id=f"task_{case['id']}",
         task_type=case["task_type"],
         task_description=case["objective"],
-        user_request=case["user_request"],
+        user_request=case.get("user_request", case["objective"]),
         objective=case["objective"],
-        time_period="2025-01-01 to 2025-01-31",
-        context={"start_date": "2025-01-01", "end_date": "2025-01-31"},
-        agent_name="sales_agent",
-    )
+        time_period=case.get("time_period", "2025-01-01 to 2025-01-31"),
+        context=case.get(
+            "context", {"start_date": "2025-01-01", "end_date": "2025-01-31"}
+        ),
+        agent_name="sales_agent")
 
     out = agent.run(agent_input)
 

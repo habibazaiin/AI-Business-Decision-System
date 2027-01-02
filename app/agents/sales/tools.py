@@ -12,6 +12,10 @@ from typing import Any, Literal, Optional
 from sqlalchemy.engine import Engine
 
 from app.agents.sales.analytics import (
+    DEFAULT_ORDER_STATUSES,
+    ForecastModelType,
+    InsufficientHistoricalDataError,
+    OrderStatusFilter,
     analyze_customer_purchases,
     analyze_demand_forecast,
     analyze_product_performance,
@@ -19,8 +23,7 @@ from app.agents.sales.analytics import (
     analyze_sales_growth,
     analyze_sales_performance,
     analyze_seasonality,
-    identify_product_rankings,
-)
+    identify_product_rankings)
 from app.data.schemas.sales_forecast_schema import ForecastGranularity
 from app.data.db import get_db_engine
 
@@ -53,9 +56,9 @@ def _to_json(payload: dict[str, Any]) -> str:
 def sales_performance_tool(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
-    order_status: Optional[str] = "completed",
-    engine: Optional[Engine] = None,
-) -> str:
+    # Compatibility: Olist/Supabase uses 'delivered' while legacy datasets use 'completed'.
+    order_status: OrderStatusFilter = DEFAULT_ORDER_STATUSES,
+    engine: Optional[Engine] = None) -> str:
     """Return overall sales KPIs (gross/net revenue, discounts, orders, AOV, quantity)."""
     s = _parse_date(start_date)
     e = _parse_date(end_date)
@@ -64,8 +67,7 @@ def sales_performance_tool(
         start_date=s,
         end_date=e,
         order_status=order_status,
-        engine=_resolve_engine(engine),
-    )
+        engine=_resolve_engine(engine))
     return _to_json(result)
 
 
@@ -73,9 +75,8 @@ def revenue_trends_tool(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
     freq: Literal["daily", "monthly"] = "daily",
-    order_status: Optional[str] = "completed",
-    engine: Optional[Engine] = None,
-) -> str:
+    order_status: OrderStatusFilter = DEFAULT_ORDER_STATUSES,
+    engine: Optional[Engine] = None) -> str:
     """Return daily or monthly revenue trend series, peak/trough periods, and direction."""
     s = _parse_date(start_date)
     e = _parse_date(end_date)
@@ -85,17 +86,15 @@ def revenue_trends_tool(
         end_date=e,
         freq=freq,
         order_status=order_status,
-        engine=_resolve_engine(engine),
-    )
+        engine=_resolve_engine(engine))
     return _to_json(result)
 
 
 def product_performance_tool(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
-    order_status: Optional[str] = "completed",
-    engine: Optional[Engine] = None,
-) -> str:
+    order_status: OrderStatusFilter = DEFAULT_ORDER_STATUSES,
+    engine: Optional[Engine] = None) -> str:
     """Return per-product and per-category sales performance metrics."""
     s = _parse_date(start_date)
     e = _parse_date(end_date)
@@ -104,8 +103,7 @@ def product_performance_tool(
         start_date=s,
         end_date=e,
         order_status=order_status,
-        engine=_resolve_engine(engine),
-    )
+        engine=_resolve_engine(engine))
     return _to_json(result)
 
 
@@ -113,9 +111,8 @@ def product_rankings_tool(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
     top_n: int = 10,
-    order_status: Optional[str] = "completed",
-    engine: Optional[Engine] = None,
-) -> str:
+    order_status: OrderStatusFilter = DEFAULT_ORDER_STATUSES,
+    engine: Optional[Engine] = None) -> str:
     """Return best-selling, highest-revenue, low-selling, active zero-sales, and inactive products."""
     s = _parse_date(start_date)
     e = _parse_date(end_date)
@@ -126,8 +123,7 @@ def product_rankings_tool(
         end_date=e,
         top_n=n,
         order_status=order_status,
-        engine=_resolve_engine(engine),
-    )
+        engine=_resolve_engine(engine))
     return _to_json(result)
 
 
@@ -136,9 +132,8 @@ def sales_growth_tool(
     current_end: str,
     previous_start: str,
     previous_end: str,
-    order_status: Optional[str] = "completed",
-    engine: Optional[Engine] = None,
-) -> str:
+    order_status: OrderStatusFilter = DEFAULT_ORDER_STATUSES,
+    engine: Optional[Engine] = None) -> str:
     """Compare two date windows and return revenue, quantity, and order growth percentages."""
     cs = _parse_date(current_start)
     ce = _parse_date(current_end)
@@ -152,8 +147,7 @@ def sales_growth_tool(
         previous_start=ps,
         previous_end=pe,
         order_status=order_status,
-        engine=_resolve_engine(engine),
-    )
+        engine=_resolve_engine(engine))
     return _to_json(result)
 
 
@@ -161,9 +155,8 @@ def customer_purchases_tool(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
     top_n: int = 10,
-    order_status: Optional[str] = "completed",
-    engine: Optional[Engine] = None,
-) -> str:
+    order_status: OrderStatusFilter = DEFAULT_ORDER_STATUSES,
+    engine: Optional[Engine] = None) -> str:
     """Return active/total customer counts, top customers, and segment breakdowns."""
     s = _parse_date(start_date)
     e = _parse_date(end_date)
@@ -174,17 +167,15 @@ def customer_purchases_tool(
         end_date=e,
         top_n=n,
         order_status=order_status,
-        engine=_resolve_engine(engine),
-    )
+        engine=_resolve_engine(engine))
     return _to_json(result)
 
 
 def seasonality_tool(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
-    order_status: Optional[str] = "completed",
-    engine: Optional[Engine] = None,
-) -> str:
+    order_status: OrderStatusFilter = DEFAULT_ORDER_STATUSES,
+    engine: Optional[Engine] = None) -> str:
     """Return day-of-week and monthly seasonality metrics with peak and lowest periods."""
     s = _parse_date(start_date)
     e = _parse_date(end_date)
@@ -193,38 +184,97 @@ def seasonality_tool(
         start_date=s,
         end_date=e,
         order_status=order_status,
-        engine=_resolve_engine(engine),
-    )
+        engine=_resolve_engine(engine))
     return _to_json(result)
 
 
 def demand_forecasting_tool(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
-    forecast_granularity: ForecastGranularity = "monthly",
+    forecast_granularity: Optional[ForecastGranularity] = None,
     forecast_period: Optional[str] = None,
     product_id: Optional[str] = None,
-    order_status: Optional[str] = "completed",
+    category: Optional[str] = None,
+    # Compatibility: Olist/Supabase uses 'delivered' while legacy datasets use 'completed'.
+    order_status: OrderStatusFilter = DEFAULT_ORDER_STATUSES,
     min_history_days: int = 7,
     confidence_level: float = 0.95,
-    engine: Optional[Engine] = None,
-) -> str:
-    """Return structured per-product demand forecasts with statistical prediction intervals for OR."""
+    model_type: ForecastModelType = "current_stat",
+    horizon_days: Optional[int] = None,
+    engine: Optional[Engine] = None) -> str:
+    """Return structured per-product demand forecasts with statistical intervals for OR.
+
+    Handles INSUFFICIENT_HISTORICAL_DATA gracefully in JSON without raising exceptions.
+    """
     s = _parse_date(start_date)
     e = _parse_date(end_date)
     _validate_date_range(s, e, "demand_forecasting_tool")
-    result = analyze_demand_forecast(
-        start_date=s,
-        end_date=e,
-        forecast_granularity=forecast_granularity,
-        forecast_period=forecast_period,
-        product_id=product_id,
-        order_status=order_status,
-        min_history_days=min_history_days,
-        confidence_level=confidence_level,
-        engine=_resolve_engine(engine),
-    )
+    try:
+        result = analyze_demand_forecast(
+            start_date=s,
+            end_date=e,
+            forecast_granularity=forecast_granularity,
+            forecast_period=forecast_period,
+            product_id=product_id,
+            category=category,
+            order_status=order_status,
+            min_history_days=min_history_days,
+            confidence_level=confidence_level,
+            model_type=model_type,
+            horizon_days=horizon_days,
+            engine=_resolve_engine(engine))
+    except InsufficientHistoricalDataError as exc:
+        return _to_json(
+            {
+                "capability": "demand_forecasting",
+                "status": "INSUFFICIENT_HISTORICAL_DATA",
+                "error": {
+                    "code": "INSUFFICIENT_HISTORICAL_DATA",
+                    "message": str(exc),
+                },
+                "forecast_period": forecast_period,
+                "forecast_granularity": forecast_granularity or "monthly",
+                "history_window": {
+                    "start_date": start_date,
+                    "end_date": end_date,
+                },
+                "filters": {
+                    "product_id": product_id,
+                    "category": category,
+                    "order_status": list(order_status) if isinstance(order_status, (list, tuple)) else order_status,
+                },
+                "model_method": model_type,
+                "fallback_used": True,
+                "fallback_reason": str(exc),
+                "warehouse_data_available": False,
+                "data_gaps": [str(exc)],
+                "assumptions": [
+                    "Returned empty structured forecast calmly because historical records were insufficient."
+                ],
+                "forecasts": [],
+            }
+        )
+
+    fallback_lines = [
+        line
+        for line in (result.get("assumptions") or [])
+        if line.startswith("Statistical fallback applied:")
+    ]
+    horizon_lines = [
+        line
+        for line in (result.get("assumptions") or [])
+        if ("horizon_days=" in line)
+    ]
+    result["status"] = "completed"
+    result["fallback_used"] = bool(fallback_lines) or ("fallback" in str(result.get("model_method", "")))
+    result["fallback_reason"] = fallback_lines[0] if fallback_lines else None
+    if horizon_days is not None:
+        result["horizon_days_requested"] = int(horizon_days)
+        result["horizon_note"] = horizon_lines[0] if horizon_lines else None
     return _to_json(result)
+
+
+demand_forecasting = demand_forecasting_tool
 
 
 SALES_TOOLS = [
@@ -235,5 +285,4 @@ SALES_TOOLS = [
     sales_growth_tool,
     customer_purchases_tool,
     seasonality_tool,
-    demand_forecasting_tool,
-]
+    demand_forecasting_tool]

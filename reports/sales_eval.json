@@ -1,0 +1,140 @@
+{
+  "total_cases": 12,
+  "routing_accuracy": 1.0,
+  "status_accuracy": 1.0,
+  "avg_latency_ms": 6210.4,
+  "results": [
+    {
+      "id": "perf_q4",
+      "expected_tool": "sales_performance_tool",
+      "got_tool": "sales_performance_tool",
+      "route_match": true,
+      "expected_status": "completed",
+      "got_status": "completed",
+      "status_match": true,
+      "latency_ms": 4112.1,
+      "errors_count": 0
+    },
+    {
+      "id": "trend_daily",
+      "expected_tool": "revenue_trends_tool",
+      "got_tool": "revenue_trends_tool",
+      "route_match": true,
+      "expected_status": "completed",
+      "got_status": "completed",
+      "status_match": true,
+      "latency_ms": 2545.2,
+      "errors_count": 0
+    },
+    {
+      "id": "trend_monthly",
+      "expected_tool": "revenue_trends_tool",
+      "got_tool": "revenue_trends_tool",
+      "route_match": true,
+      "expected_status": "completed",
+      "got_status": "completed",
+      "status_match": true,
+      "latency_ms": 8453.5,
+      "errors_count": 0
+    },
+    {
+      "id": "products",
+      "expected_tool": "product_performance_tool",
+      "got_tool": "product_performance_tool",
+      "route_match": true,
+      "expected_status": "completed",
+      "got_status": "completed",
+      "status_match": true,
+      "latency_ms": 11929.4,
+      "errors_count": 0
+    },
+    {
+      "id": "rankings",
+      "expected_tool": "product_rankings_tool",
+      "got_tool": "product_rankings_tool",
+      "route_match": true,
+      "expected_status": "completed",
+      "got_status": "completed",
+      "status_match": true,
+      "latency_ms": 7496.9,
+      "errors_count": 0
+    },
+    {
+      "id": "growth",
+      "expected_tool": "sales_growth_tool",
+      "got_tool": "sales_growth_tool",
+      "route_match": true,
+      "expected_status": "completed",
+      "got_status": "completed",
+      "status_match": true,
+      "latency_ms": 1128.8,
+      "errors_count": 0
+    },
+    {
+      "id": "customers",
+      "expected_tool": "customer_purchases_tool",
+      "got_tool": "customer_purchases_tool",
+      "route_match": true,
+      "expected_status": "completed",
+      "got_status": "completed",
+      "status_match": true,
+      "latency_ms": 15701.5,
+      "errors_count": 0
+    },
+    {
+      "id": "seasonality",
+      "expected_tool": "seasonality_tool",
+      "got_tool": "seasonality_tool",
+      "route_match": true,
+      "expected_status": "completed",
+      "got_status": "completed",
+      "status_match": true,
+      "latency_ms": 8731.3,
+      "errors_count": 0
+    },
+    {
+      "id": "forecast_14d",
+      "expected_tool": "demand_forecasting_tool",
+      "got_tool": "demand_forecasting_tool",
+      "route_match": true,
+      "expected_status": "completed",
+      "got_status": "completed",
+      "status_match": true,
+      "latency_ms": 6895.4,
+      "errors_count": 0
+    },
+    {
+      "id": "forecast_fallback",
+      "expected_tool": "demand_forecasting_tool",
+      "got_tool": "demand_forecasting_tool",
+      "route_match": true,
+      "expected_status": "completed",
+      "got_status": "completed",
+      "status_match": true,
+      "latency_ms": 808.1,
+      "errors_count": 0
+    },
+    {
+      "id": "forecast_ridge",
+      "expected_tool": "demand_forecasting_tool",
+      "got_tool": "demand_forecasting_tool",
+      "route_match": true,
+      "expected_status": "completed",
+      "got_status": "completed",
+      "status_match": true,
+      "latency_ms": 6434.7,
+      "errors_count": 0
+    },
+    {
+      "id": "forecast_empty",
+      "expected_tool": "demand_forecasting_tool",
+      "got_tool": "demand_forecasting_tool",
+      "route_match": true,
+      "expected_status": "failed",
+      "got_status": "failed",
+      "status_match": true,
+      "latency_ms": 288.0,
+      "errors_count": 1
+    }
+  ]
+}

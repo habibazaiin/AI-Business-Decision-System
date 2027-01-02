@@ -10,11 +10,12 @@ from typing import Any, Optional
 from sqlalchemy.engine import Engine
 
 from app.agents.base_agent import BaseAgent
-from app.agents.sales.analytics import InsufficientHistoricalDataError
+from app.agents.sales.analytics import (
+    DEFAULT_ORDER_STATUSES,
+    InsufficientHistoricalDataError)
 from app.agents.sales.prompts import (
     SALES_JSON_FORMAT_INSTRUCTIONS,
-    SALES_SYSTEM_PROMPT,
-)
+    SALES_SYSTEM_PROMPT)
 from app.agents.sales.tools import (
     SALES_TOOLS,
     customer_purchases_tool,
@@ -24,13 +25,30 @@ from app.agents.sales.tools import (
     revenue_trends_tool,
     sales_growth_tool,
     sales_performance_tool,
-    seasonality_tool,
-)
+    seasonality_tool)
 from app.contracts.agent_input import AgentInput
 from app.contracts.agent_output import AgentError, AgentOutput, Finding, Recommendation
 from app.data.db import get_db_engine
 
 _DATE_RE = re.compile(r"\b(20\d{2}-\d{2}-\d{2})\b")
+
+_CAPABILITY_TO_TOOL: dict[str, str] = {
+    "sales_performance_analysis": "sales_performance_tool",
+    "sales_performance": "sales_performance_tool",
+    "revenue_trend_analysis": "revenue_trends_tool",
+    "revenue_trends": "revenue_trends_tool",
+    "product_performance_analysis": "product_performance_tool",
+    "product_performance": "product_performance_tool",
+    "best_selling_low_selling_product_identification": "product_rankings_tool",
+    "product_rankings": "product_rankings_tool",
+    "sales_growth_analysis": "sales_growth_tool",
+    "sales_growth": "sales_growth_tool",
+    "customer_purchase_analysis": "customer_purchases_tool",
+    "customer_purchases": "customer_purchases_tool",
+    "sales_trend_seasonality_analysis": "seasonality_tool",
+    "seasonality": "seasonality_tool",
+    "demand_forecasting": "demand_forecasting_tool",
+}
 
 
 def _extract_dates(text: str) -> list[str]:
@@ -45,8 +63,7 @@ def _make_finding(
     title: str,
     detail: str,
     metric: Any = None,
-    evidence: Optional[list[str]] = None,
-) -> Finding:
+    evidence: Optional[list[str]] = None) -> Finding:
     fields = Finding.model_fields
     payload: dict[str, Any] = {}
     if "title" in fields:
@@ -107,8 +124,7 @@ def _build_output(
     errors: Optional[list[AgentError]] = None,
     metrics: Optional[dict[str, Any]] = None,
     assumptions: Optional[list[str]] = None,
-    risks: Optional[list[str]] = None,
-) -> AgentOutput:
+    risks: Optional[list[str]] = None) -> AgentOutput:
     out_fields = AgentOutput.model_fields
     payload: dict[str, Any] = {}
 
@@ -167,7 +183,7 @@ class SalesAgent(BaseAgent):
         query = " ".join(parts).strip()
 
         filters: dict[str, Any] = {}
-        for attr in ("filters", "context", "params", "metadata"):
+        for attr in ("constraints", "metadata", "params", "context", "filters"):
             val = getattr(agent_input, attr, None)
             if isinstance(val, dict):
                 filters.update(val)
@@ -195,32 +211,67 @@ class SalesAgent(BaseAgent):
         if not start_date or not end_date:
             start_date, end_date = _default_window()
 
-        order_status = filters.get("order_status", "completed")
+        order_status = filters.get("order_status")
+        if order_status is None:
+            if "delivered" in q :
+                order_status = "delivered"
+            else:
+                # Compatibility: Olist/Supabase uses 'delivered' while legacy datasets use 'completed'.
+                order_status = list(DEFAULT_ORDER_STATUSES)
         top_n = int(filters.get("top_n", 10))
 
-        is_forecast = filters.get("_task_type") == "demand_forecasting" or any(
-            k in q
-            for k in (
-                "forecast",
-                "demand prediction",
-                "predict demand",
-                "توقع",
-                "تنبؤ",
-                "التنبؤ بالطلب",
-                "توقع الطلب",
-            )
-        )
-        if is_forecast:
+        task_type = str(filters.get("_task_type") or "").strip().lower()
+        mapped_tool = _CAPABILITY_TO_TOOL.get(task_type)
+
+        if mapped_tool is None:
+            if any(
+                k in q
+                for k in (
+                    "forecast",
+                    "demand prediction",
+                    "predict demand")
+            ):
+                mapped_tool = "demand_forecasting_tool"
+            elif any(k in q for k in ("growth", "compare", "vs", "previous")):
+                mapped_tool = "sales_growth_tool"
+            elif any(
+                k in q
+                for k in (
+                    "trend",
+                    "revenue trend",
+                    "daily revenue",
+                    "monthly revenue",
+                    "series")
+            ):
+                mapped_tool = "revenue_trends_tool"
+            elif any(k in q for k in ("season", "day of week", "weekday", "month")):
+                mapped_tool = "seasonality_tool"
+            elif any(k in q for k in ("daily", "monthly")):
+                mapped_tool = "revenue_trends_tool"
+            elif any(k in q for k in ("customer", "segment", "vip")):
+                mapped_tool = "customer_purchases_tool"
+            elif any(k in q for k in ("top", "best", "lowest", "zero", "rank")):
+                mapped_tool = "product_rankings_tool"
+            elif any(k in q for k in ("product", "category")):
+                mapped_tool = "product_performance_tool"
+            else:
+                mapped_tool = "sales_performance_tool"
+
+        if mapped_tool == "demand_forecasting_tool":
             granularity = filters.get("forecast_granularity") or filters.get("granularity")
-            if not granularity:
-                if "daily" in q or "يومي" in q:
+            raw_horizon = filters.get("horizon_days")
+            horizon_days = int(raw_horizon) if raw_horizon is not None else None
+            if not granularity and horizon_days is None:
+                if "daily" in q :
                     granularity = "daily"
-                elif "weekly" in q or "أسبوعي" in q:
+                elif "weekly" in q :
                     granularity = "weekly"
                 else:
                     granularity = "monthly"
             forecast_period = filters.get("forecast_period") or filters.get("target_period")
             product_id = filters.get("product_id")
+            category = filters.get("category")
+            model_type = filters.get("model_type", "current_stat")
             min_history_days = int(filters.get("min_history_days", 7))
             confidence_level = float(filters.get("confidence_level", 0.95))
             raw = demand_forecasting_tool(
@@ -229,14 +280,16 @@ class SalesAgent(BaseAgent):
                 forecast_granularity=granularity,
                 forecast_period=forecast_period,
                 product_id=product_id,
+                category=category,
                 order_status=order_status,
                 min_history_days=min_history_days,
                 confidence_level=confidence_level,
-                engine=engine,
-            )
+                model_type=model_type,
+                horizon_days=horizon_days,
+                engine=engine)
             return "demand_forecasting_tool", json.loads(raw)
 
-        if any(k in q for k in ("growth", "compare", "vs", "previous", "نمو", "مقارنة")):
+        if mapped_tool == "sales_growth_tool":
             if len(dates) >= 4:
                 cs, ce, ps, pe = dates[0], dates[1], dates[2], dates[3]
             else:
@@ -249,34 +302,34 @@ class SalesAgent(BaseAgent):
             raw = sales_growth_tool(cs, ce, ps, pe, order_status=order_status, engine=engine)
             return "sales_growth_tool", json.loads(raw)
 
-        if any(k in q for k in ("season", "day of week", "weekday", "month", "موسم", "أيام")):
+        if mapped_tool == "revenue_trends_tool":
+            freq = filters.get("freq") or ("monthly" if "month" in q  else "daily")
+            raw = revenue_trends_tool(
+                start_date, end_date, freq=freq, order_status=order_status, engine=engine
+            )
+            return "revenue_trends_tool", json.loads(raw)
+
+        if mapped_tool == "seasonality_tool":
             raw = seasonality_tool(start_date, end_date, order_status=order_status, engine=engine)
             return "seasonality_tool", json.loads(raw)
 
-        if any(k in q for k in ("customer", "segment", "vip", "عميل", "عملاء", "شرائح")):
+        if mapped_tool == "customer_purchases_tool":
             raw = customer_purchases_tool(
                 start_date, end_date, top_n=top_n, order_status=order_status, engine=engine
             )
             return "customer_purchases_tool", json.loads(raw)
 
-        if any(k in q for k in ("top", "best", "lowest", "zero", "rank", "ترتيب", "الأكثر", "الأقل")):
+        if mapped_tool == "product_rankings_tool":
             raw = product_rankings_tool(
                 start_date, end_date, top_n=top_n, order_status=order_status, engine=engine
             )
             return "product_rankings_tool", json.loads(raw)
 
-        if any(k in q for k in ("product", "category", "منتج", "منتجات", "فئة", "فئات")):
+        if mapped_tool == "product_performance_tool":
             raw = product_performance_tool(
                 start_date, end_date, order_status=order_status, engine=engine
             )
             return "product_performance_tool", json.loads(raw)
-
-        if any(k in q for k in ("trend", "daily", "monthly", "series", "اتجاه", "يومي", "شهري")):
-            freq = "monthly" if "month" in q or "شهري" in q else "daily"
-            raw = revenue_trends_tool(
-                start_date, end_date, freq=freq, order_status=order_status, engine=engine
-            )
-            return "revenue_trends_tool", json.loads(raw)
 
         raw = sales_performance_tool(
             start_date, end_date, order_status=order_status, engine=engine
@@ -296,14 +349,12 @@ class SalesAgent(BaseAgent):
                 _make_finding(
                     "Sales KPIs",
                     summary,
-                    metric=data.get("net_revenue"),
-                )
+                    metric=data.get("net_revenue"))
             ]
             recs = [
                 _make_recommendation(
                     "Monitor discount rate and AOV across completed orders",
-                    f"Current discount rate is {data.get('discount_rate_pct', 0.0)}%.",
-                )
+                    f"Current discount rate is {data.get('discount_rate_pct', 0.0)}%.")
             ]
             return summary, findings, recs
 
@@ -370,8 +421,7 @@ class SalesAgent(BaseAgent):
                     * float(f.get("expected_selling_price", 0.0))
                     for f in forecasts
                 ),
-                2,
-            )
+                2)
             wh_avail = data.get("warehouse_data_available", False)
             wh_note = (
                 " Warehouse breakdown included."
@@ -392,9 +442,7 @@ class SalesAgent(BaseAgent):
                         f"Granularity: {granularity}",
                         f"Products forecasted: {len(forecasts)}",
                         f"Model: {data.get('model_method')}",
-                        f"Warehouse data available: {wh_avail}",
-                    ],
-                )
+                        f"Warehouse data available: {wh_avail}"])
             ]
             for item in forecasts:
                 pid = item.get("product_id")
@@ -408,8 +456,7 @@ class SalesAgent(BaseAgent):
                     f"Period: {item.get('forecast_period')} ({item.get('forecast_granularity')})",
                     f"Interval: [{lb}, {ub}]",
                     f"Confidence: {conf}",
-                    f"Expected selling price: {price}",
-                ]
+                    f"Expected selling price: {price}"]
                 if isinstance(regions, dict) and regions:
                     ev.append(f"Regions: {len(regions)}")
                 findings.append(
@@ -420,8 +467,7 @@ class SalesAgent(BaseAgent):
                             f"confidence={conf}, expected_price={price}"
                         ),
                         metric=pred,
-                        evidence=ev,
-                    )
+                        evidence=ev)
                 )
             recs = [
                 _make_recommendation(
@@ -429,15 +475,13 @@ class SalesAgent(BaseAgent):
                     (
                         "Use forecast_lower_bound and forecast_upper_bound for safety-stock "
                         "and scenario sensitivity."
-                    ),
-                )
+                    ))
             ]
             if not wh_avail:
                 recs.append(
                     _make_recommendation(
                         "Combine SalesAgent regional forecasts with InventoryAgent warehouse mappings",
-                        "Sales order tables do not expose an explicit warehouse column.",
-                    )
+                        "Sales order tables do not expose an explicit warehouse column.")
                 )
             return summary, findings, recs
 
@@ -453,6 +497,26 @@ class SalesAgent(BaseAgent):
 
         try:
             tool_name, data = self._select_and_run_tool(query, filters)
+            if (
+                tool_name == "demand_forecasting_tool"
+                and data.get("status") == "INSUFFICIENT_HISTORICAL_DATA"
+            ):
+                err_info = data.get("error") or {}
+                err_code = err_info.get("code", "INSUFFICIENT_HISTORICAL_DATA")
+                err_msg = err_info.get(
+                    "message",
+                    "Insufficient historical sales data for demand forecasting.")
+                err = _make_error(err_code, err_msg)
+                return _build_output(
+                    agent_input=agent_input,
+                    agent_name=self.name,
+                    status="failed",
+                    summary=f"Demand forecasting failed due to insufficient historical data: {err_msg}",
+                    data={"tool": tool_name, "result": data},
+                    errors=[err],
+                    assumptions=data.get("assumptions") or [],
+                    risks=data.get("data_gaps") or [])
+
             summary, findings, recs = self._build_findings_and_summary(tool_name, data)
             extra_kwargs: dict[str, Any] = {}
             if tool_name == "demand_forecasting_tool":
@@ -466,8 +530,15 @@ class SalesAgent(BaseAgent):
                     ),
                     "forecast_period": data.get("forecast_period"),
                     "forecast_granularity": data.get("forecast_granularity"),
+                    "model_method": data.get("model_method"),
+                    "fallback_used": data.get("fallback_used", False),
                     "warehouse_data_available": data.get("warehouse_data_available", False),
                 }
+                if data.get("horizon_days_requested") is not None:
+                    extra_kwargs["metrics"]["horizon_days_requested"] = data.get(
+                        "horizon_days_requested"
+                    )
+                    extra_kwargs["metrics"]["horizon_note"] = data.get("horizon_note")
             return _build_output(
                 agent_input=agent_input,
                 agent_name=self.name,
@@ -476,8 +547,7 @@ class SalesAgent(BaseAgent):
                 findings=findings,
                 recommendations=recs,
                 data={"tool": tool_name, "result": data},
-                **extra_kwargs,
-            )
+                **extra_kwargs)
         except InsufficientHistoricalDataError as exc:
             err = _make_error("INSUFFICIENT_HISTORICAL_DATA", str(exc))
             return _build_output(
@@ -485,8 +555,7 @@ class SalesAgent(BaseAgent):
                 agent_name=self.name,
                 status="failed",
                 summary=f"Demand forecasting failed due to insufficient historical data: {exc}",
-                errors=[err],
-            )
+                errors=[err])
         except Exception as exc:
             err = _make_error("SALES_AGENT_ERROR", str(exc))
             return _build_output(
@@ -494,5 +563,4 @@ class SalesAgent(BaseAgent):
                 agent_name=self.name,
                 status="failed",
                 summary=f"Sales analysis failed: {exc}",
-                errors=[err],
-            )
+                errors=[err])
