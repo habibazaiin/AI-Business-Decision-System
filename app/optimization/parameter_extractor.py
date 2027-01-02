@@ -386,6 +386,54 @@ def extract_optimization_parameters(
                         max_units=round(max(qty * 1.6, 10.0), 2),
                     )
 
+        # Optional: consume SalesAgent per-product demand forecasts when present
+        forecasts = res.get("forecasts")
+        if isinstance(forecasts, list) and forecasts:
+            valid_forecasts = sorted(
+                (f for f in forecasts if isinstance(f, dict)),
+                key=lambda f: (_parse_number(f.get("predicted_demand")) or 0.0)
+                * max(_parse_number(f.get("expected_selling_price")) or 1.0, 1.0),
+                reverse=True,
+            )[:8]
+            forecast_rev = 0.0
+            used_forecast_count = 0
+            for f in valid_forecasts:
+                pid = str(f.get("product_id") or "").strip()
+                pred = _parse_number(f.get("predicted_demand")) or 0.0
+                upper = _parse_number(f.get("forecast_upper_bound"))
+                price = _parse_number(f.get("expected_selling_price")) or 0.0
+                if not pid or (pred <= 0 and (upper or 0.0) <= 0):
+                    continue
+                key = _slug(pid)
+                eff_base = round(max(pred, 0.01), 2)
+                eff_max = round(max(upper if upper is not None else 0.0, pred * 1.4, 1.0), 2)
+                if key in products_map:
+                    products_map[key].baseline_units = eff_base
+                    products_map[key].max_units = eff_max
+                    unit_price_ref = price if price > 0 else products_map[key].unit_price
+                    forecast_rev += pred * unit_price_ref
+                    used_forecast_count += 1
+                elif price > 0:
+                    unit_cost = price * 0.55
+                    products_map[key] = ProductParam(
+                        product_id=pid,
+                        name=str(f.get("product_name") or pid),
+                        unit_price=round(price, 4),
+                        unit_cost=round(unit_cost, 4),
+                        holding_cost=round(unit_cost * 0.05, 4),
+                        unit_volume_m3=0.05,
+                        baseline_units=eff_base,
+                        min_units=0.0,
+                        max_units=eff_max,
+                    )
+                    forecast_rev += pred * price
+                    used_forecast_count += 1
+            if used_forecast_count > 0:
+                sales_baseline_revenue = max(sales_baseline_revenue, forecast_rev)
+                assumptions.append(
+                    "Used SalesAgent demand forecast (predicted_demand and forecast_upper_bound) as optional SKU demand bounds."
+                )
+
     if baseline_revenue <= 0 and sales_baseline_revenue > 0:
         baseline_revenue = sales_baseline_revenue
         baseline_profit = baseline_revenue * 0.22

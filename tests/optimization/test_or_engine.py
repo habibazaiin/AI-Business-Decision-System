@@ -311,3 +311,67 @@ def test_or_engine_integrates_with_post_execution_and_aggregator():
     assert final_resp.optimization.evaluation["solver"] == "Google OR-Tools (GLOP)"
     assert len(final_resp.optimization.scenarios) == 3
     assert final_resp.optimization.recommended_scenario_id == "SCN-BALANCED"
+
+
+def test_or_engine_optionally_uses_sales_demand_forecasts():
+    from app.optimization import extract_optimization_parameters
+
+    opt_input = OptimizationInput(
+        request_id="req-or-forecast",
+        objective="Optimize inventory and marketing using optional SalesAgent demand forecasts.",
+        constraints={"budget": 500_000, "warehouse_capacity": 200},
+        agent_results={
+            "SalesAgent": [
+                {
+                    "task_id": "S1",
+                    "status": "completed",
+                    "data": {
+                        "result": {
+                            "capability": "demand_forecasting",
+                            "forecast_period": "2017-10",
+                            "forecast_granularity": "monthly",
+                            "forecasts": [
+                                {
+                                    "product_id": "SKU_F1",
+                                    "product_name": "Forecasted Item A",
+                                    "forecast_period": "2017-10",
+                                    "forecast_granularity": "monthly",
+                                    "predicted_demand": 150.0,
+                                    "forecast_lower_bound": 120.0,
+                                    "forecast_upper_bound": 220.0,
+                                    "forecast_confidence": 0.85,
+                                    "expected_selling_price": 400.0,
+                                },
+                                {
+                                    "product_id": "SKU_F2",
+                                    "product_name": "Forecasted Item B",
+                                    "forecast_period": "2017-10",
+                                    "forecast_granularity": "monthly",
+                                    "predicted_demand": 90.0,
+                                    "forecast_lower_bound": 70.0,
+                                    "forecast_upper_bound": 140.0,
+                                    "forecast_confidence": 0.80,
+                                    "expected_selling_price": 250.0,
+                                },
+                            ],
+                        }
+                    },
+                }
+            ]
+        },
+    )
+
+    params = extract_optimization_parameters(opt_input)
+    by_pid = {p.product_id: p for p in params.products}
+    assert by_pid["SKU_F1"].baseline_units == 150.0
+    assert by_pid["SKU_F1"].max_units >= 220.0
+    assert by_pid["SKU_F2"].baseline_units == 90.0
+    assert by_pid["SKU_F2"].max_units >= 140.0
+
+    out = run_business_optimization(opt_input)
+    assert out.status == "completed"
+    assert all(s.solver_status == "optimal" for s in out.scenarios)
+    by_id = {s.scenario_id: s for s in out.scenarios}
+    assert by_id["SCN-BALANCED"].decisions != by_id["SCN-GROWTH"].decisions
+    assert by_id["SCN-GROWTH"].decisions.get("sku_f1_units", 0.0) <= 220.0 + 1e-2
+    assert any("demand forecast" in a.lower() for a in out.assumptions)
